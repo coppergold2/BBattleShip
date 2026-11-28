@@ -196,6 +196,43 @@ test('highlights a hovered opponent cell as an attack target', () => {
   expect(targetCell).toHaveClass('hittable');
 });
 
+test('tracks opponent-cell hover while the AI has the turn', () => {
+  const handleCellHover = jest.fn();
+  const handleCellHoverOut = jest.fn();
+  const opponentCells = emptyCells();
+  opponentCells[6].miss = true;
+  const boardProps = {
+    className: 'opponent-board',
+    turn: false,
+    pbCellClass: emptyCells(),
+    obCellClass: opponentCells,
+    stats: { numHits: 1, numMisses: 2, onumHits: 3, onumMisses: 4 },
+    handleCellClick: jest.fn(),
+    handleCellHoverOut,
+    handleCellHover,
+  };
+  const { container, rerender } = render(
+    <Board {...boardProps} hoveredCell={null} />
+  );
+  const targetCell = container.querySelectorAll('.opponent-board .cell')[5];
+
+  fireEvent.mouseEnter(targetCell);
+  expect(handleCellHover).toHaveBeenCalledWith(5);
+  expect(targetCell).not.toHaveClass('hittable');
+
+  const missedCell = container.querySelectorAll('.opponent-board .cell')[6];
+  fireEvent.mouseEnter(missedCell);
+  rerender(<Board {...boardProps} hoveredCell={6} />);
+  expect(missedCell).not.toHaveClass('unavailable-target');
+
+  rerender(<Board {...boardProps} turn={true} hoveredCell={5} />);
+  expect(targetCell).toHaveClass('hittable');
+
+  rerender(<Board {...boardProps} hoveredCell={5} />);
+  fireEvent.mouseLeave(targetCell);
+  expect(handleCellHoverOut).toHaveBeenCalled();
+});
+
 test('shows unavailable attack feedback on touch, but not on mouse hover', () => {
   const opponentCells = emptyCells();
   opponentCells[5].miss = true;

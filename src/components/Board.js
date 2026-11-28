@@ -143,7 +143,7 @@ const Board = ({
         const isDraftPlacement = draftPlacementCell === index;
         const isDraftAttack = draftAttackCell === index;
         const isUnavailableAttack = className === 'opponent-board' && isUnavailableAttackCell(index);
-        const isUnavailableAttackHint = isUnavailableAttack &&
+        const isUnavailableAttackHint = isUnavailableAttack && turn === true &&
           (unavailableAttackHintCell === index || hoveredCell === index);
         const isHoveredAttackableCell = className === 'opponent-board' && turn === true &&
           hoveredCell === index && !isUnavailableAttack;
@@ -160,7 +160,7 @@ const Board = ({
                   turn == null && className === 'player-board' && pbCellClass[index].shipName != null ? () => { handleShipReplacement(pbCellClass[index].shipName, index); } : null
             }
             onMouseEnter={() => {
-              if (className === 'opponent-board' && turn === true) {
+              if (className === 'opponent-board') {
                 setUnavailableAttackHintCell(null);
                 handleCellHover(index);
               } else if (turn == null && activeShip != null && className === 'player-board' && pbCellClass[index].shipName == null) {
@@ -168,7 +168,7 @@ const Board = ({
               }
             }}
             onMouseLeave={() => {
-              if (turn === true && className === 'opponent-board') {
+              if (className === 'opponent-board') {
                 handleCellHoverOut();
               } else if (turn == null && activeShip != null && className === 'player-board' && draftPlacementCell === null) {
                 handleShipHoverOut();
