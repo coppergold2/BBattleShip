@@ -418,3 +418,62 @@ test('reveals the opponent ship locations when the opponent quits', async () => 
   expect(container.querySelectorAll('.opponent-board .destroyer.loser')).toHaveLength(2);
   expect(screen.getByText('Info: Your opponent has quit, you have won!')).toBeInTheDocument();
 });
+
+test('offers a server-validated claim-win confirmation when the opponent disconnects', async () => {
+  const socketInstance = {
+    on: jest.fn().mockReturnThis(),
+    emit: jest.fn(),
+    off: jest.fn(),
+    disconnect: jest.fn(),
+  };
+  createSocket.mockReturnValue(socketInstance);
+  api.post.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+
+  await screen.findByRole('heading', { name: 'Welcome back' });
+  await userEvent.type(screen.getByLabelText('Email address'), 'player@example.com');
+  await userEvent.type(screen.getByLabelText('Password'), 'secret');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() => {
+    expect(createSocket).toHaveBeenCalled();
+  });
+
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+
+  act(() => {
+    handlerFor('multiplayer')();
+    handlerFor('start')();
+    handlerFor('opponentDisconnected')();
+  });
+
+  await userEvent.click(screen.getByRole('button', { name: 'Home' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent(
+    'Your opponent is disconnected. Returning Home now will record a win for you.'
+  );
+  expect(screen.getByRole('button', { name: 'Claim win & return Home' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Stay in game' }));
+  expect(socketInstance.emit).not.toHaveBeenCalledWith('claimWin');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Home' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Claim win & return Home' }));
+  expect(socketInstance.emit).toHaveBeenLastCalledWith('claimWin');
+
+  act(() => {
+    handlerFor('claimWinUnavailable')('opponentConnected');
+  });
+  expect(screen.getByRole('dialog')).toHaveTextContent(
+    'Leaving now will count as a loss. Your current board and progress will be discarded.'
+  );
+  expect(screen.getByRole('button', { name: 'Return Home' })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Return Home' }));
+  expect(socketInstance.emit).toHaveBeenLastCalledWith('home');
+});

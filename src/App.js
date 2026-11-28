@@ -64,6 +64,7 @@ const App = () => {
   const isLoadingRef = useRef(isLoading);
   const [gameFinished, setGameFinished] = useState(false);
   const [homeConfirmation, setHomeConfirmation] = useState(null);
+  const [opponentDisconnected, setOpponentDisconnected] = useState(false);
   useEffect(() => {
     if (process.env.NODE_ENV !== 'development') return;
 
@@ -203,6 +204,7 @@ const App = () => {
     });
     setChatEnable(true);
     setHomeConfirmation(null);
+    setOpponentDisconnected(false);
     setReconnectAvailable(false);
     setReconnectInAnotherTab(false);
     setReconnectMinimized(false);
@@ -340,6 +342,23 @@ const App = () => {
     socket.current.on("gameStartConfirmationRequired", (details) => {
       setPendingGameStart(details);
       setHomeConfirmation('abandonStart');
+    });
+
+    socket.current.on("opponentDisconnected", () => {
+      setOpponentDisconnected(true);
+    });
+    socket.current.on("opponentReconnected", () => {
+      setOpponentDisconnected(false);
+    });
+    socket.current.on("claimWinUnavailable", (reason) => {
+      setIsLoading(false);
+      if (reason === 'opponentConnected') {
+        setOpponentDisconnected(false);
+        setInfo("Your opponent has reconnected. Leaving now will count as a loss.");
+        setHomeConfirmation('active');
+      } else {
+        setInfo("The match changed before the win could be claimed. Please check the game status.");
+      }
     });
 
     socket.current.on("startGameError", (message) => {
@@ -866,7 +885,13 @@ const App = () => {
     const isInGameMode = singlePlayer || multiPlayer;
 
     if (isInGameMode) {
-      setHomeConfirmation(start && !gameFinished ? 'active' : 'session');
+      setHomeConfirmation(
+        start && !gameFinished
+          ? multiPlayer && opponentDisconnected
+            ? 'claimWin'
+            : 'active'
+          : 'session'
+      );
       return;
     }
 
@@ -877,6 +902,11 @@ const App = () => {
     setHomeConfirmation(null);
     setIsLoading(true);
     socket.current.emit("home");
+  };
+  const confirmClaimWin = () => {
+    setHomeConfirmation(null);
+    setIsLoading(true);
+    socket.current.emit("claimWin");
   };
   const confirmSinglePlayerRestart = () => {
     setHomeConfirmation(null);
@@ -1237,6 +1267,8 @@ const App = () => {
                   ? 'Abandon your previous game?'
                   : homeConfirmation === 'active'
                   ? 'Leave this match?'
+                  : homeConfirmation === 'claimWin'
+                    ? 'Claim the win and leave?'
                   : homeConfirmation === 'restart'
                     ? 'Restart this game?'
                     : homeConfirmation === 'replay'
@@ -1252,6 +1284,8 @@ const App = () => {
                       : 'You have an existing game session. Starting a new game will discard this setup. No match result is recorded until a game starts.'
                   : homeConfirmation === 'active'
                   ? 'Leaving now will count as a loss. Your current board and progress will be discarded.'
+                  : homeConfirmation === 'claimWin'
+                    ? 'Your opponent is disconnected. Returning Home now will record a win for you.'
                   : homeConfirmation === 'restart'
                     ? 'Your current round will be discarded. Your ship layout will stay in place for the new round.'
                     : homeConfirmation === 'replay'
@@ -1288,6 +1322,19 @@ const App = () => {
                 </button>
                 <button className="home-confirmation-leave" onClick={confirmSinglePlayerRestart}>
                   Play again
+                </button>
+              </>
+            ) : homeConfirmation === 'claimWin' ? (
+              <>
+                <button
+                  ref={cancelHomeRef}
+                  className="home-confirmation-stay"
+                  onClick={() => setHomeConfirmation(null)}
+                >
+                  Stay in game
+                </button>
+                <button className="home-confirmation-leave" onClick={confirmClaimWin}>
+                  Claim win &amp; return Home
                 </button>
               </>
             ) : homeConfirmation === 'restart' ? (

@@ -1,6 +1,6 @@
 {
   "name": "battleship",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "proxy": "http://localhost:3001",
   "dependencies": {
@@ -33,7 +33,7 @@
     "start:server": "node server/index.js",
     "build": "react-scripts build",
     "test": "react-scripts test",
-    "test:server": "node --test server/services/reconnectExpiryPolicy.test.js server/services/battleshipRules.test.js server/services/shipReveal.test.js server/services/chatMessages.test.js",
+    "test:server": "node --test server/services/reconnectExpiryPolicy.test.js server/services/battleshipRules.test.js server/services/shipReveal.test.js server/services/chatMessages.test.js server/services/quitOutcome.test.js",
     "eject": "react-scripts eject"
   },
   "eslintConfig": {

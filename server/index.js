@@ -16,6 +16,7 @@ const {
     getReconnectExpiryAt,
     selectExpiredPlayer
 } = require('./services/reconnectExpiryPolicy');
+const { getQuitOutcome } = require('./services/quitOutcome');
 const { getUnhitShipLocations } = require('./services/shipReveal');
 const { timestampMessage, createShipLocationMessage } = require('./services/chatMessages');
 const {
@@ -1434,6 +1435,7 @@ io.on('connection', async (socket) => {
             if (opponentConnected && opponent.socketId) {
                 io.to(opponent.socketId).emit("message", reconnectMessage);
                 io.to(opponent.socketId).emit("info", `Your opponent ${player.userName} reconnected`);
+                io.to(opponent.socketId).emit("opponentReconnected");
             }
             socket.emit("restoreWaitingRoom", {
                 player,
@@ -1463,6 +1465,7 @@ io.on('connection', async (socket) => {
         if (!currentRoom.isSinglePlayer && opponent.connected && opponent.socketId) {
             io.to(opponent.socketId).emit("message", reconnectMessage);
             io.to(opponent.socketId).emit("info", `Your opponent ${player.userName} reconnected`);
+            io.to(opponent.socketId).emit("opponentReconnected");
         }
         socket.emit(
             "restoreGame",
@@ -2205,6 +2208,7 @@ io.on('connection', async (socket) => {
                     if (gameRoom.players[opponent].connected == true) {
                         const message = `Your opponent, ${gameRoom.players[userId].userName}, has been disconnected. You can wait up to five minutes for them to return, or you can quit now and claim the win.`;
                         io.to(gameRoom.players[opponent].socketId).emit("info", message)
+                        io.to(gameRoom.players[opponent].socketId).emit("opponentDisconnected");
                         io.to(gameRoom.players[opponent].socketId).emit("message", chatMessage)
                     }
                     else {
@@ -2245,12 +2249,31 @@ io.on('connection', async (socket) => {
 
     })
 
-    socket.on("home", async () => {
+    const handleHome = async (claimDisconnectedOpponentWin = false) => {
         if (isRoomExpiring()) {
-            socket.emit("info", "This game is closing. Please wait.");
+            if (claimDisconnectedOpponentWin) {
+                socket.emit("claimWinUnavailable", "gameClosing");
+            } else {
+                socket.emit("info", "This game is closing. Please wait.");
+            }
             return;
         }
         try {
+            if (claimDisconnectedOpponentWin) {
+                const opponentId = gameRoom && gameRoom.players[userId] && gameRoom.players[userId].opponent;
+                const opponentPlayer = opponentId && gameRoom.players[opponentId];
+                const opponentSocketIsConnected = Boolean(opponentPlayer && opponentPlayer.connected &&
+                    opponentPlayer.socketId && io.sockets.sockets.has(opponentPlayer.socketId));
+                if (!gameRoom || !gameRoom.start || gameRoom.isSinglePlayer || !opponentPlayer ||
+                    opponentSocketIsConnected) {
+                    socket.emit(
+                        "claimWinUnavailable",
+                        opponentSocketIsConnected ? "opponentConnected" : "gameStateChanged"
+                    );
+                    return;
+                }
+            }
+
             socket.data.roomCode = null;
             socket.leave(gameRoom.roomCode)
             if (gameRooms[gameRoom.roomCode] != null) {
@@ -2268,7 +2291,16 @@ io.on('connection', async (socket) => {
                 }
                 // Check if the game has ended for the current player
                 if (gameRoom.start) {
-                    await handleGameEndDB(opponent, userId, "Quit", gameRoom.roomCode);
+                    const opponentPlayer = gameRoom.players[opponent];
+                    const opponentSocketIsConnected = Boolean(opponentPlayer && opponentPlayer.connected &&
+                        opponentPlayer.socketId && io.sockets.sockets.has(opponentPlayer.socketId));
+                    const outcome = getQuitOutcome({
+                        userId,
+                        opponentId: opponent,
+                        isMultiplayer: !gameRoom.isSinglePlayer,
+                        opponentConnected: opponentSocketIsConnected
+                    });
+                    await handleGameEndDB(outcome.winnerId, outcome.loserId, "Quit", gameRoom.roomCode);
                 }
                 // Handle multiplayer mode - communicate to the opponent player
                 if (gameRoom.isSinglePlayer == false) {
@@ -2310,7 +2342,10 @@ io.on('connection', async (socket) => {
         } catch (err) {
             console.error(`error handling game end DB: ${err}`);
         }
-    });
+    };
+
+    socket.on("home", () => handleHome());
+    socket.on("claimWin", () => handleHome(true));
 
     //     socket.on("oquit", () => {
     //         // let tempMessage = gameRoom.players[userId].messages
