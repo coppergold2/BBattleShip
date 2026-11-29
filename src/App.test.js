@@ -290,6 +290,96 @@ test('offers a reconnect action when a disconnected game is available', async ()
   });
 });
 
+test('resumes single-player ship placement after an unexpected disconnect', async () => {
+  const socketInstance = {
+    id: 'socket-id',
+    recovered: false,
+    connected: true,
+    on: jest.fn().mockReturnThis(),
+    emit: jest.fn(),
+    off: jest.fn(),
+    disconnect: jest.fn(),
+  };
+  createSocket.mockReturnValue(socketInstance);
+  api.post.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  const { container } = render(<App />);
+
+  await screen.findByRole('heading', { name: 'Welcome back' });
+  await userEvent.type(screen.getByLabelText('Email address'), 'player@example.com');
+  await userEvent.type(screen.getByLabelText('Password'), 'secret');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() => {
+    expect(createSocket).toHaveBeenCalled();
+  });
+
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+
+  act(() => {
+    handlerFor('singleplayer')();
+    socketInstance.connected = false;
+    handlerFor('disconnect')('transport close');
+  });
+
+  socketInstance.connected = true;
+  act(() => {
+    handlerFor('connect')();
+  });
+  expect(socketInstance.emit).toHaveBeenLastCalledWith('restoreLogin');
+
+  act(() => {
+    handlerFor('restoreLogin')(
+      'user-id',
+      'Player',
+      [],
+      { wins: 0, losses: 0, winRate: 0 },
+      'Select Your Mode'
+    );
+    handlerFor('reconnectAvailable')({ roomCode: 'single-player-room' });
+  });
+  expect(screen.getByRole('region', { name: 'Your game is ready to resume' })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Reconnect to game' }));
+  expect(socketInstance.emit).toHaveBeenLastCalledWith('reconnectGame');
+
+  act(() => {
+    handlerFor('restoreWaitingRoom')({
+      player: {
+        id: 'user-id',
+        userName: 'Player',
+        board: Array(100).fill(0),
+        shipLoc: {
+          carrier: [0, 1, 2, 3, 4],
+          battleship: [],
+          cruiser: [],
+          submarine: [],
+          destroyer: [],
+        },
+        activeShip: 'battleship',
+        isFlipped: false,
+      },
+      isSinglePlayer: true,
+      messages: [],
+      opponentConnected: false,
+      opponentUserName: null,
+    });
+  });
+
+  expect(screen.getByText('Info: Your ship placement was restored.')).toBeInTheDocument();
+  expect(container.querySelectorAll('.player-board .carrier')).toHaveLength(5);
+  expect(container.querySelector('.ship-option.carrier')).not.toBeInTheDocument();
+  expect(container.querySelector('.ship-option.battleship')).toHaveClass('selected');
+  expect(screen.getByRole('button', { name: 'Start Game' })).toBeInTheDocument();
+  expect(socketInstance.emit).not.toHaveBeenCalledWith('home');
+});
+
 test('keeps the last online count visible during a transient disconnect', async () => {
   const socketInstance = {
     id: 'socket-id',
