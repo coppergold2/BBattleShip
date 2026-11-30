@@ -60,6 +60,7 @@ const App = () => {
   const [reconnectAvailable, setReconnectAvailable] = useState(false);
   const [reconnectInAnotherTab, setReconnectInAnotherTab] = useState(false);
   const [reconnectMinimized, setReconnectMinimized] = useState(false);
+  const [reconnectFinished, setReconnectFinished] = useState(false);
   const [pendingGameStart, setPendingGameStart] = useState(null);
   const isLoadingRef = useRef(isLoading);
   const [gameFinished, setGameFinished] = useState(false);
@@ -165,7 +166,7 @@ const App = () => {
     });
   };
 
-  const reset = () => { // Not in here: isLoading, numOnline, isLoggedIn, homeStats, form
+  const reset = (preserveReconnect = false) => { // Not in here: isLoading, numOnline, isLoggedIn, homeStats, form
     setSinglePlayer(false);
     setMultiPlayer(false);
     setInfo("Select Your Mode");
@@ -205,11 +206,14 @@ const App = () => {
     setChatEnable(true);
     setHomeConfirmation(null);
     setOpponentDisconnected(false);
-    setReconnectAvailable(false);
-    setReconnectInAnotherTab(false);
-    setReconnectMinimized(false);
+    if (!preserveReconnect) {
+      setReconnectAvailable(false);
+      setReconnectInAnotherTab(false);
+      setReconnectMinimized(false);
+      setReconnectFinished(false);
+      reconnectRoomCode.current = null;
+    }
     setPendingGameStart(null);
-    reconnectRoomCode.current = null;
   }
 
   // Call this after login:
@@ -263,6 +267,7 @@ const App = () => {
       heartbeatInterval.current = null;
       setReconnectAvailable(false);
       setReconnectInAnotherTab(false);
+      setReconnectFinished(false);
 
       if (reason === "io client disconnect") {
         setConnectionStatus('disconnected');
@@ -306,9 +311,10 @@ const App = () => {
       setConnectionStatus('connected');
       setReconnectAvailable(true);
       setReconnectInAnotherTab(activeElsewhere);
+      setReconnectFinished(Boolean(availability?.finished));
     });
 
-    socket.current.on("reconnectClaimed", ({ roomCode } = {}) => {
+    socket.current.on("reconnectClaimed", ({ roomCode, finished } = {}) => {
       if (roomCode) {
         if (reconnectRoomCode.current !== roomCode) {
           setReconnectMinimized(false);
@@ -318,6 +324,7 @@ const App = () => {
       setConnectionStatus('connected');
       setReconnectAvailable(true);
       setReconnectInAnotherTab(true);
+      setReconnectFinished(Boolean(finished));
     });
 
     socket.current.on("reconnectUnavailable", (msg) => {
@@ -325,6 +332,7 @@ const App = () => {
       setConnectionStatus('connected');
       setReconnectAvailable(false);
       setReconnectInAnotherTab(false);
+      setReconnectFinished(false);
       setReconnectMinimized(false);
       setInfo(msg);
     });
@@ -337,6 +345,7 @@ const App = () => {
       setReconnectAvailable(false);
       setReconnectInAnotherTab(false);
       setReconnectMinimized(false);
+      setReconnectFinished(false);
     });
 
     socket.current.on("gameStartConfirmationRequired", (details) => {
@@ -369,7 +378,7 @@ const App = () => {
     });
 
     socket.current.on("restoreLogin", (userId, userName, games, allGameStats, msg) => {
-      reset()
+      reset(true)
       setIsLoggedIn(true);
       setConnectionStatus('connected');
       setHomeStats((prevHomeStats) => ({
@@ -383,7 +392,19 @@ const App = () => {
       console.log("restoreLogin is runned")
       setIsLoading(false)
     })
-    socket.current.on("restoreGame", (player, isSinglePlayer, messages, onumHits, onumMisses, allMissLocations, destroyedShips, turns) => {
+    const restoreGameView = ({
+      player,
+      isSinglePlayer,
+      messages,
+      opponentHits,
+      opponentMisses,
+      allMissLocations,
+      destroyedShips,
+      turns,
+      finished = false,
+      unhitShips = null,
+      resultMessage = null
+    }) => {
       reset()
       setIsLoggedIn(true);
       setConnectionStatus('connected');
@@ -444,6 +465,13 @@ const App = () => {
             }
           }
         }
+        if (unhitShips) {
+          for (const [ship, locations] of Object.entries(unhitShips)) {
+            locations.forEach((location) => {
+              newCellClass[location].unHitShip = ship;
+            });
+          }
+        }
         return newCellClass;
 
       })
@@ -451,18 +479,66 @@ const App = () => {
       setPlacedShips(['carrier', 'battleship', 'cruiser', 'submarine', 'destroyer'])
       setStart(true)
       setMessages(messages)
-      setStats({ numHits: player.numHits, numMisses: player.numMisses, onumHits: onumHits, onumMisses: onumMisses })
-      console.log("turn in restoreGame", turns)
-      if (turns) {
+      setStats({
+        numHits: player.numHits,
+        numMisses: player.numMisses,
+        onumHits: opponentHits,
+        onumMisses: opponentMisses
+      })
+      if (finished) {
+        setGameFinished(true);
+        setInfo(resultMessage);
+      } else if (turns) {
         setInfo("Reconnected to the game. Check chat for messages — it's your turn to go.")
-      }
-      else {
+      } else {
         setInfo("Reconnected to the game. Check chat for messages — it's your opponent's turn right now.")
       }
-      setTurn(turns)
+      setTurn(finished ? false : turns)
       setIsLoading(false)
+    };
 
-    })
+    socket.current.on("restoreGame", (
+      player,
+      isSinglePlayer,
+      messages,
+      opponentHits,
+      opponentMisses,
+      allMissLocations,
+      destroyedShips,
+      turns
+    ) => restoreGameView({
+      player,
+      isSinglePlayer,
+      messages,
+      opponentHits,
+      opponentMisses,
+      allMissLocations,
+      destroyedShips,
+      turns
+    }));
+
+    socket.current.on("restoreFinishedGame", ({
+      player,
+      isSinglePlayer,
+      messages,
+      opponentHits,
+      opponentMisses,
+      allMissLocations,
+      destroyedShips,
+      unhitShips,
+      resultMessage
+    }) => restoreGameView({
+      player,
+      isSinglePlayer,
+      messages,
+      opponentHits,
+      opponentMisses,
+      allMissLocations,
+      destroyedShips,
+      finished: true,
+      unhitShips,
+      resultMessage
+    }));
 
     socket.current.on("restoreWaitingRoom", ({ player, isSinglePlayer, messages, opponentConnected, opponentUserName }) => {
       reset();
@@ -820,6 +896,10 @@ const App = () => {
     socket.current.on("info", (msg) => {
       setInfo(msg);
     })
+    socket.current.on("homeError", (msg) => {
+      setIsLoading(false);
+      setInfo(msg);
+    })
     socket.current.on("userCountUpdate", (count) => {
       setNumOnline(count);
     });
@@ -867,6 +947,7 @@ const App = () => {
     });
     setReconnectAvailable(false);
     setReconnectInAnotherTab(false);
+    setReconnectFinished(false);
     setHomeConfirmation(null);
     setInfo("Closing the previous game and starting a new one...");
   };
@@ -1398,15 +1479,25 @@ const App = () => {
           <div id="reconnect-banner-content" className="reconnect-banner-content" hidden={reconnectMinimized}>
             <div className="reconnect-banner-copy">
               <p className="reconnect-banner-label">
-                {reconnectInAnotherTab ? "Game active in another tab" : "Game disconnected"}
+                {reconnectFinished
+                  ? reconnectInAnotherTab ? "Completed game in another tab" : "Completed game"
+                  : reconnectInAnotherTab ? "Game active in another tab" : "Game disconnected"}
               </p>
               <h2 id="reconnect-banner-title">
-                {reconnectInAnotherTab ? "Your game is open in another tab" : "Your game is ready to resume"}
+                {reconnectFinished
+                  ? reconnectInAnotherTab
+                    ? "Your completed game is open in another tab"
+                    : "Your completed game is ready to view"
+                  : reconnectInAnotherTab ? "Your game is open in another tab" : "Your game is ready to resume"}
               </h2>
               <p id="reconnect-banner-description" className="reconnect-banner-description" role="status">
-                {reconnectInAnotherTab
-                  ? "Reconnect here to move the game to this tab. The other tab will be disconnected."
-                  : "Reconnect to continue your current game. This option is available for five minutes after disconnection."}
+                {reconnectFinished
+                  ? reconnectInAnotherTab
+                    ? "View the completed game here. The other tab will be disconnected."
+                    : "Reconnect to review the completed game. This option is available for five minutes after disconnection."
+                  : reconnectInAnotherTab
+                    ? "Reconnect here to move the game to this tab. The other tab will be disconnected."
+                    : "Reconnect to continue your current game. This option is available for five minutes after disconnection."}
               </p>
             </div>
             <button
@@ -1416,12 +1507,16 @@ const App = () => {
               onClick={handleReconnectGame}
               disabled={connectionStatus !== 'connected'}
             >
-              {reconnectInAnotherTab ? "Reconnect in this tab" : "Reconnect to game"}
+              {reconnectFinished
+                ? reconnectInAnotherTab ? "View completed game here" : "View completed game"
+                : reconnectInAnotherTab ? "Reconnect in this tab" : "Reconnect to game"}
             </button>
           </div>
           {reconnectMinimized && (
             <span className="reconnect-banner-minimized-label">
-              {reconnectInAnotherTab ? "Game active in another tab" : "Game disconnected"}
+              {reconnectFinished
+                ? reconnectInAnotherTab ? "Completed game in another tab" : "Completed game"
+                : reconnectInAnotherTab ? "Game active in another tab" : "Game disconnected"}
             </span>
           )}
           <button
@@ -1498,7 +1593,7 @@ const App = () => {
       ) : null}
       <hr style={{ marginTop: "5rem", borderColor: "#ccc" }} />
       <footer className="footer">
-        MIT Licensed · <a href="https://github.com/coppergold2/BBattleShip" style={{ color: "dfff00" }} target="_blank" rel="noopener noreferrer">View Source on GitHub</a> · <span>Version {packageJson.version}</span>
+        MIT Licensed · <a href="https://github.com/coppergold2/BBattleShip" style={{ color: "dfff00" }} target="_blank" rel="noopener noreferrer">View Source on GitHub</a> · <a className="footer-version-link" href={`${process.env.PUBLIC_URL || ''}/release-notes.html`} target="_blank" rel="noopener noreferrer" aria-label={`Version ${packageJson.version} release notes (opens in a new tab)`}>Version {packageJson.version}</a>
       </footer>
     </>
   );

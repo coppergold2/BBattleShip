@@ -54,6 +54,12 @@ test('checks the API session and shows the login form when signed out', async ()
 
   expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
   expect(screen.getByText(`Version ${packageJson.version}`)).toBeInTheDocument();
+  const releaseNotes = screen.getByRole('link', {
+    name: `Version ${packageJson.version} release notes (opens in a new tab)`,
+  });
+  expect(releaseNotes).toHaveAttribute('href', `${process.env.PUBLIC_URL || ''}/release-notes.html`);
+  expect(releaseNotes).toHaveAttribute('target', '_blank');
+  expect(releaseNotes).toHaveAttribute('rel', 'noopener noreferrer');
   expect(api.get).toHaveBeenCalledWith('/api/auth/session');
 });
 
@@ -264,10 +270,46 @@ test('offers a reconnect action when a disconnected game is available', async ()
   expect(screen.queryByRole('button', { name: 'Reconnect in this tab' })).not.toBeInTheDocument();
 
   act(() => {
-    handlerFor('reconnectAvailable')();
+    handlerFor('reconnectAvailable')({ roomCode: 'finished-room', finished: true });
   });
-  await userEvent.click(screen.getByRole('button', { name: 'Reconnect to game' }));
+  expect(screen.getByRole('heading', { name: 'Your completed game is ready to view' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'View completed game' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'View completed game' }));
   expect(socketInstance.emit).toHaveBeenLastCalledWith('reconnectGame');
+
+  act(() => {
+    handlerFor('reconnectClaimed')({ roomCode: 'finished-room', finished: true });
+  });
+  expect(screen.getByRole('region', { name: 'Your completed game is open in another tab' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'View completed game here' })).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'View the completed game here. The other tab will be disconnected.'
+  );
+
+  act(() => {
+    handlerFor('reconnectClaimed')({ roomCode: 'finished-room', finished: false });
+  });
+  expect(screen.getByRole('region', { name: 'Your game is open in another tab' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Reconnect in this tab' })).toBeInTheDocument();
+
+  act(() => {
+    handlerFor('reconnectClaimed')({ roomCode: 'new-room', finished: false });
+    handlerFor('restoreLogin')(
+      'user-id',
+      'Player',
+      [],
+      { wins: 0, losses: 0, winRate: 0 },
+      'Select Your Mode'
+    );
+    handlerFor('reconnectDismissed')({ roomCode: 'finished-room' });
+  });
+  expect(screen.getByRole('region', { name: 'Your game is open in another tab' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Reconnect in this tab' })).toBeInTheDocument();
+
+  act(() => {
+    handlerFor('reconnectDismissed')({ roomCode: 'new-room' });
+  });
+  expect(screen.queryByRole('button', { name: 'Reconnect in this tab' })).not.toBeInTheDocument();
 
   await userEvent.click(screen.getByRole('button', { name: 'Single Player vs Computer' }));
   expect(socketInstance.emit).toHaveBeenLastCalledWith('requestGameStart', 'singleplayer');
@@ -378,6 +420,78 @@ test('resumes single-player ship placement after an unexpected disconnect', asyn
   expect(container.querySelector('.ship-option.battleship')).toHaveClass('selected');
   expect(screen.getByRole('button', { name: 'Start Game' })).toBeInTheDocument();
   expect(socketInstance.emit).not.toHaveBeenCalledWith('home');
+});
+
+test.each([
+  [true, 'Your game is complete. You won!'],
+  [false, 'Your game is complete. You lost.'],
+])('restores a completed game with its final result (won: %s)', async (won, resultMessage) => {
+  const socketInstance = {
+    id: 'socket-id',
+    recovered: false,
+    connected: true,
+    on: jest.fn().mockReturnThis(),
+    emit: jest.fn(),
+    off: jest.fn(),
+    disconnect: jest.fn(),
+  };
+  createSocket.mockReturnValue(socketInstance);
+  api.post.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 1, losses: 0, winRate: 100 },
+    },
+  });
+  const { container } = render(<App />);
+
+  await screen.findByRole('heading', { name: 'Welcome back' });
+  await userEvent.type(screen.getByLabelText('Email address'), 'player@example.com');
+  await userEvent.type(screen.getByLabelText('Password'), 'secret');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+  const playerBoard = Array(100).fill(0);
+  const shipLoc = {
+    carrier: [0, 1, 2, 3, 4],
+    battleship: [],
+    cruiser: [],
+    submarine: [],
+    destroyer: [],
+  };
+  act(() => {
+    handlerFor('restoreFinishedGame')({
+      player: {
+        id: 'user-id',
+        userName: 'Player',
+        board: playerBoard,
+        shipLoc,
+        allHitLocations: [20],
+        numHits: 1,
+        numMisses: 2,
+      },
+      isSinglePlayer: false,
+      messages: [],
+      opponentHits: 3,
+      opponentMisses: 4,
+      allMissLocations: [30],
+      destroyedShips: {},
+      won,
+      unhitShips: won ? null : { carrier: [10, 11, 12, 13, 14] },
+      resultMessage,
+    });
+  });
+
+  expect(screen.getByRole('heading', { name: `Info: ${resultMessage}` })).toBeInTheDocument();
+  expect(container.querySelectorAll('.player-board .carrier')).toHaveLength(5);
+  expect(container.querySelectorAll('.opponent-board .carrier.loser'))
+    .toHaveLength(won ? 0 : 5);
+  await userEvent.click(screen.getByRole('button', { name: 'Home' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('Return to Home?');
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('Leave this match?');
 });
 
 test('keeps the last online count visible during a transient disconnect', async () => {

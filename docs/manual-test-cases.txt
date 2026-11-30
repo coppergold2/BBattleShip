@@ -18,6 +18,20 @@
     -   
 -   
 
+    - Banner lifecycle across room states (use two tabs signed into the same account):
+        - Start multiplayer ship placement in tab A. Confirm tab B shows a switch-to-tab banner.
+        - Start the match in tab A. Confirm tab B's banner still targets the same room.
+        - Complete the match. Confirm tab B's banner updates to the completed-game wording and still switches to tab A.
+        - Complete a single-player match and choose replay in tab A. Confirm tab B's banner switches back to active-game wording, and switching tabs restores ship placement.
+        - Return Home from a single-player game during placement, play and after completion. Confirm other tabs dismiss the banner in each case.
+        - Return Home while alone in a multiplayer waiting room. Confirm another player's new multiplayer game does not join that abandoned room.
+        - With tabs A, B and C open, start a different game in tab B after confirming abandonment. Confirm tabs A and C offer to switch to the new game, not the previous room.
+        - Return Home and confirm from the owning tab during ship placement and during an active match. Confirm all tabs dismiss that room's banner.
+        - In a finished match, return Home from one player's tab. Confirm that player's other tabs dismiss the banner, while the other player's still-reconnectable game remains available.
+        - During an active two-player match, have Player A return Home and confirm the quit. Confirm A's other tabs lose the reconnect banner, then disconnect Player B and reconnect within five minutes. Confirm B can restore the finished result and board.
+        - Before Player A quits, let Player B hit part of A's fleet. Confirm B's revealed unhit ships remain visible after reconnecting to the completed result.
+        - Let a disconnected waiting, in-progress, and finished room reach its five-minute deadline. Confirm affected tabs dismiss the expired room's banner and can start a new game.
+
 
 
 

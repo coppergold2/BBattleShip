@@ -1140,6 +1140,16 @@ button:not(:active) {
   justify-content: center;
 }
 
+.footer-version-link {
+  background-color: #006a6a;
+  color: #ffffff;
+}
+
+.footer-version-link:focus-visible {
+  outline: 3px solid #dfff00;
+  outline-offset: 3px;
+}
+
 .auth-page {
   display: flex;
   min-height: 68vh;

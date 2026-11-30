@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="See what is new in BattleShip and browse the release history.">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="release-notes.css">
+  <title>Release history | BattleShip</title>
+</head>
+<body>
+  <main class="release-history">
+    <header>
+      <a class="game-link" href="./">Open BattleShip</a>
+      <p class="eyebrow">BattleShip updates</p>
+      <h1>Release history</h1>
+      <p>See what has changed in BattleShip. This history starts with version 0.4.0.</p>
+      <p>If you opened this page from a game, close this tab to return to it.</p>
+    </header>
+
+    <article class="release">
+      <h2>Version 0.4.0</h2>
+      <h3>Reconnect improvements</h3>
+      <ul>
+        <li>After an accidental disconnect, reopen a completed game within five minutes to review the result and final boards.</li>
+        <li>Reconnect banners now follow waiting, in-progress, and completed games more consistently across tabs.</li>
+        <li>Starting a new game updates the reconnect banner in your other tabs. Replaying a single-player game updates it too.</li>
+        <li>Returning Home clears the reconnect option for the player who leaves. If a two-player match has started, the other player can still reconnect to review its completed result.</li>
+        <li>When your opponent quits, you can still see their revealed ships after reconnecting to the result.</li>
+        <li>Fixed abandoned waiting rooms remaining available for matchmaking.</li>
+        <li>Fixed a possible server error when leaving a single-player game while the computer is preparing its move.</li>
+      </ul>
+      <p class="release-note">Game sessions are held in server memory and cannot be restored after a server restart.</p>
+    </article>
+  </main>
+</body>
+</html>
