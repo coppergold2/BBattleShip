@@ -6,6 +6,16 @@ const ships = {
     destroyer: 2
 };
 
+const BOARD_CELL_COUNT = 100;
+
+function isShipName(value) {
+    return typeof value === 'string' && Object.hasOwn(ships, value);
+}
+
+function isValidCell(value) {
+    return Number.isInteger(value) && value >= 0 && value < BOARD_CELL_COUNT;
+}
+
 function getShipPlacement(startIndex, isVertical, shipLength) {
     if (!Number.isInteger(startIndex) || startIndex < 0 || startIndex >= 100 ||
         !Number.isInteger(shipLength) || shipLength < 1 || shipLength > 10) {
@@ -210,6 +220,8 @@ function getNextFourDirection(
 
 module.exports = {
     ships,
+    isShipName,
+    isValidCell,
     getShipPlacement,
     isShipVertical,
     isValidShipPlacement,

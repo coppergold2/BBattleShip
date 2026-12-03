@@ -1,7 +1,28 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { timestampMessage, createShipLocationMessage } = require('./chatMessages');
+const {
+    CHAT_MESSAGE_MAX_LENGTH,
+    timestampMessage,
+    validateChatText,
+    createShipLocationMessage
+} = require('./chatMessages');
 const { isValidShipPlacement } = require('./battleshipRules');
+
+test('trims valid chat text and keeps its content intact', () => {
+    assert.deepEqual(validateChatText('  hello there  '), { ok: true, text: 'hello there' });
+    const longest = 'x'.repeat(CHAT_MESSAGE_MAX_LENGTH);
+    assert.deepEqual(validateChatText(longest), { ok: true, text: longest });
+});
+
+test('rejects non-string, blank, and over-long chat text with a reason', () => {
+    assert.deepEqual(validateChatText({ text: 'hi' }), { ok: false, reason: 'invalid' });
+    assert.deepEqual(validateChatText(undefined), { ok: false, reason: 'invalid' });
+    assert.deepEqual(validateChatText('   '), { ok: false, reason: 'empty' });
+    assert.deepEqual(
+        validateChatText('x'.repeat(CHAT_MESSAGE_MAX_LENGTH + 1)),
+        { ok: false, reason: 'too_long' }
+    );
+});
 
 test('adds an ISO timestamp without changing the message sender or content', () => {
     const message = { Player: 'Ready to play?' };

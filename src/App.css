@@ -1140,11 +1140,16 @@ button:not(:active) {
   justify-content: center;
 }
 
+.footer-source-link {
+  color: #dfff00;
+}
+
 .footer-version-link {
   background-color: #006a6a;
   color: #ffffff;
 }
 
+.footer-source-link:focus-visible,
 .footer-version-link:focus-visible {
   outline: 3px solid #dfff00;
   outline-offset: 3px;

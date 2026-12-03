@@ -1,107 +1,19 @@
 const assert = require('node:assert/strict');
-const { test, mock } = require('node:test');
-const { once } = require('node:events');
-const jwt = require('jsonwebtoken');
-const mongoose = require('mongoose');
-const { io: connect } = require('socket.io-client');
-const User = require('./models/User');
-const Game = require('./models/Game');
-const { server, io } = require('./index');
-
-function nextEvent(socket, event) {
-    return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-            socket.off(event, handler);
-            reject(new Error(`Timed out waiting for ${event}`));
-        }, 3000);
-        const handler = (...args) => {
-            clearTimeout(timer);
-            resolve(args);
-        };
-        socket.once(event, handler);
-    });
-}
+const { test } = require('node:test');
+const { fleet, nextEvent, startTestServer } = require('./test-support/socketHarness');
 
 test('reconnect notifications follow game lifecycle changes', async (t) => {
-    const previousSecret = process.env.JWT_SECRET;
-    process.env.JWT_SECRET = 'test-secret';
-    const users = new Map();
-    mock.method(User, 'findById', async (id) => users.get(String(id)));
-    mock.method(User, 'findByIdAndUpdate', async (id) => users.get(String(id)));
-    mock.method(User, 'updateOne', async () => ({}));
-    mock.method(Game.prototype, 'save', async function () { return this; });
-    mock.method(Game, 'find', () => ({
-        sort() { return this; },
-        populate() { return this; },
-        then(resolve, reject) { return Promise.resolve([]).then(resolve, reject); }
-    }));
-    server.listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    t.after(async () => {
-        await new Promise((resolve) => io.close(resolve));
-        await new Promise((resolve) => setImmediate(resolve));
-        mock.restoreAll();
-        if (previousSecret === undefined) {
-            delete process.env.JWT_SECRET;
-        } else {
-            process.env.JWT_SECRET = previousSecret;
-        }
-    });
-    const url = `http://127.0.0.1:${server.address().port}`;
-    const makeUser = () => {
-        const user = {
-            _id: new mongoose.Types.ObjectId().toString(),
-            userName: 'Player',
-            currGameRoom: null,
-            games: [],
-            async save() { return this; }
-        };
-        users.set(user._id, user);
-        return user;
-    };
-    const connectTabs = async (subtest, user, count = 1) => {
-        const token = jwt.sign({ userId: user._id, userName: user.userName }, process.env.JWT_SECRET);
-        const sockets = Array.from({ length: count }, () => connect(url, {
-            extraHeaders: { Cookie: `token=${token}` },
-            forceNew: true,
-            reconnection: false
-        }));
-        subtest.after(() => sockets.forEach((socket) => socket.disconnect()));
-        await Promise.all(sockets.map((socket) => nextEvent(socket, 'connect')));
-        return sockets;
-    };
-    const startGame = async (socket, mode) => {
-        const started = nextEvent(socket, mode);
-        socket.emit('requestGameStart', mode);
-        await started;
-    };
-    const startMatch = async (socket) => {
-        const placement = nextEvent(socket, 'randomresult');
-        socket.emit('random');
-        await placement;
-        const started = nextEvent(socket, 'start');
-        socket.emit('start');
-        await started;
-    };
+    const {
+        makeUser,
+        connectTabs,
+        startGame,
+        startMatch,
+        placeFleet,
+        finishSinglePlayer: playUntilFinished
+    } = await startTestServer(t);
     const finishSinglePlayer = async (owner, observer) => {
-        const finished = nextEvent(observer, 'reconnectAvailable');
-        for (let position = 0; position < 100; position++) {
-            owner.emit('attack', position);
-        }
-        const [availability] = await finished;
+        const availability = await playUntilFinished(owner, observer);
         assert.equal(availability.finished, true);
-    };
-    const fleet = {
-        destroyer: [0, 1],
-        submarine: [10, 11, 12],
-        cruiser: [20, 21, 22],
-        battleship: [30, 31, 32, 33],
-        carrier: [40, 41, 42, 43, 44]
-    };
-    const placeFleet = async (socket) => {
-        const placement = nextEvent(socket, 'randomresult');
-        socket.emit('command', JSON.stringify(fleet));
-        await placement;
     };
 
     for (const mode of ['singleplayer', 'multiplayer']) {

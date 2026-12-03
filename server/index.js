@@ -10,7 +10,6 @@ const Game = require('./models/Game');
 const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
-const { v4: uuidv4 } = require('uuid');
 const cookie = require('cookie');
 const {
     getReconnectExpiryAt,
@@ -23,9 +22,13 @@ const {
 } = require('./services/finishedReconnectPolicy');
 const { getQuitOutcome } = require('./services/quitOutcome');
 const { getUnhitShipLocations } = require('./services/shipReveal');
-const { timestampMessage, createShipLocationMessage } = require('./services/chatMessages');
+const { timestampMessage, createShipLocationMessage, validateChatText, CHAT_MESSAGE_MAX_LENGTH } = require('./services/chatMessages');
+const { generateRoomCode } = require('./services/roomCodes');
+const { createRateLimiter } = require('./services/rateLimiter');
 const {
     ships,
+    isShipName,
+    isValidCell,
     getShipPlacement,
     isShipVertical,
     isValidShipPlacement,
@@ -77,6 +80,13 @@ app.use(cors(corsOptions));
 app.use(helmet());
 
 const RECONNECT_GRACE_PERIOD_MS = 5 * 60 * 1000;
+const parsedAiMoveDelay = Number.parseInt(process.env.AI_MOVE_DELAY_MS, 10);
+const AI_MOVE_DELAY_MS = Number.isFinite(parsedAiMoveDelay) && parsedAiMoveDelay >= 0
+    ? parsedAiMoveDelay
+    : 500;
+const HEARTBEAT_WRITE_INTERVAL_MS = 15 * 1000;
+const COMMAND_MAX_LENGTH = 2000;
+const CHAT_RATE_LIMIT = { limit: 10, windowMs: 10 * 1000 };
 
 const io = socketIo(server, {
   cors: {
@@ -99,7 +109,6 @@ const io = socketIo(server, {
 
 // Server setup
 const width = 10;
-let AIFirstTimeHitNewShip = false;
 //let gameStartTime;
 const userSockets = new Map();
 const gameStartOperations = new Set();
@@ -130,22 +139,13 @@ async function logoutAllPlayers() {
     console.log('All players have been logged out.');
 }
 
-function generateRoomCode(length = 6) {
-    const chars = 'ABCDEFGHJ KLMNPQRSTUVWXYZ23456789'; // no I/O/1/0
-    let code = '';
-    for (let i = 0; i < length; i++) {
-        code += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return code;
-}
-
 function createGameSession({ isSinglePlayer = false, playerId, socketId, userName }) {
     let roomCode;
     do {
         roomCode = generateRoomCode();
     } while (gameRooms[roomCode]); // avoid collision
 
-    const gameId = uuidv4();
+    const gameId = crypto.randomUUID();
 
     gameRooms[roomCode] = {
         gameId,
@@ -239,6 +239,7 @@ class Computer {
         this.hitLocs = [];
         this.possHitDirections = [-1, -1, -1, -1] // north, west, south, east
         this.curHitDirection = null; // contain the direction of hit 0,1,2,3 representing north, west, south, east
+        this.firstTimeHitNewShip = false;
         this.opponentShipRemain = { 'destroyer': 1, 'submarine': 1, 'cruiser': 1, 'battleship': 1, 'carrier': 1, 'minSizeShip': 2, 'maxSizeShip': 5 }
         this.userName = "AI"
     }
@@ -286,7 +287,6 @@ class Computer {
 }
 
 
-const players = {};
 const gameRooms = {}; // roomCode => game session
 const reconnectExpiryTimers = new Map();
 const clearReconnectExpiryTimer = (roomCode) => {
@@ -424,6 +424,7 @@ const scheduleFinishedRoomExpiry = (gameRoom) => {
         scheduleFinishedRoomExpiry(gameRoom);
     }, Math.max(0, expiryAt - Date.now()));
     reconnectExpiryTimers.set(gameRoom.roomCode, timer);
+    timer.unref(); // a pending expiry must not keep the process alive on its own
 };
 const cleanupFinishedRoomIfUnused = async (gameRoom) => {
     if (gameRoom.start || gameRoom.status !== 'finished' ||
@@ -489,7 +490,7 @@ const handleAIMiss = (computer, socket, roomCode) => {
     }
     if (gameRoom.players[computer].possHitDirections.some(element => element !== -1)) {  // if the next hit positions has already been calculated aka if this is followed by a previous hit
         gameRoom.players[computer].possHitDirections[gameRoom.players[computer].curHitDirection] = -1;
-        if (AIFirstTimeHitNewShip == false) {
+        if (!gameRoom.players[computer].firstTimeHitNewShip) {
             switch (gameRoom.players[computer].curHitDirection) {
                 case 0:
                     if (gameRoom.players[computer].possHitDirections[2] != -1) {
@@ -513,7 +514,7 @@ const handleAIMiss = (computer, socket, roomCode) => {
                     break;
             }
         }
-        if (gameRoom.players[computer].possHitDirections[gameRoom.players[computer].curHitDirection] == -1 || AIFirstTimeHitNewShip == true) {
+        if (gameRoom.players[computer].possHitDirections[gameRoom.players[computer].curHitDirection] == -1 || gameRoom.players[computer].firstTimeHitNewShip) {
             gameRoom.players[computer].curHitDirection = pickDirection(gameRoom.players[computer].possHitDirections)
         }
     }
@@ -531,10 +532,10 @@ const handleAIHit = (computer, loc, roomCode) => {
     if (!gameRoom.players[computer].possHitDirections.some(element => element !== -1)) {   // if it contains all -1
         gameRoom.players[computer].possHitDirections = checkAdjacentCells(loc, gameRoom.players[computer].possHitLocations, gameRoom.players[computer].opponentShipRemain.minSizeShip, true, gameRoom.players[computer].hitLocs);
         gameRoom.players[computer].curHitDirection = pickDirection(gameRoom.players[computer].possHitDirections);
-        AIFirstTimeHitNewShip = true;
+        gameRoom.players[computer].firstTimeHitNewShip = true;
     }
     else if (gameRoom.players[computer].curHitDirection != null) {   // if some of the possHitDirections is not -1 and curHitDirection is not null ?
-        AIFirstTimeHitNewShip = false
+        gameRoom.players[computer].firstTimeHitNewShip = false;
         const cols = 10;
         switch (gameRoom.players[computer].curHitDirection) {
             case 0:
@@ -618,7 +619,7 @@ const handleAIDestroy = (computer, destroyShip, roomCode) => {
     if (gameRoom.players[computer].hitLocs.length != 0) {
         gameRoom.players[computer].possHitDirections = checkAdjacentCells(gameRoom.players[computer].hitLocs[0], gameRoom.players[computer].possHitLocations, gameRoom.players[computer].opponentShipRemain.minSizeShip, true, gameRoom.players[computer].hitLocs);
         gameRoom.players[computer].curHitDirection = pickDirection(gameRoom.players[computer].possHitDirections);
-        AIFirstTimeHitNewShip = true;
+        gameRoom.players[computer].firstTimeHitNewShip = true;
     }
     else {
         gameRoom.players[computer].maxPossHitLocations = "reset"
@@ -860,10 +861,15 @@ const computerMove = async (curPlayer, socket, opponent, roomCode) => {
             await handleDestroyComm(opponent, curPlayer, pos, roomCode);
             if (gameRoom.players[opponent].numDestroyShip < 5) {
                 socket.emit("info", "The AI is thinking ...")
-                setTimeout(async () => {
-                    await computerMove(curPlayer, socket, opponent, roomCode);
-                }, 500);
+                scheduleComputerMove(curPlayer, socket, opponent, roomCode);
             }
+        }
+        else {
+            // No usable cell was picked; hand the turn back so the game cannot stall.
+            console.error(`Computer picked an unusable cell (${pos}) in room ${roomCode}`);
+            gameRoom.turn = curPlayer;
+            socket.emit("info", "The computer could not pick a move. It's your turn.");
+            socket.emit("turn");
         }
     }
     else {
@@ -871,6 +877,21 @@ const computerMove = async (curPlayer, socket, opponent, roomCode) => {
     }
 }
 
+const scheduleComputerMove = (curPlayer, socket, opponent, roomCode) => {
+    setTimeout(async () => {
+        try {
+            await computerMove(curPlayer, socket, opponent, roomCode);
+        } catch (error) {
+            console.error(`Computer move failed in room ${roomCode}:`, error);
+            const gameRoom = gameRooms[roomCode];
+            if (gameRoom && gameRoom.start && gameRoom.status === 'in_progress') {
+                gameRoom.turn = curPlayer;
+                socket.emit("info", "The computer could not finish its move. It's your turn.");
+                socket.emit("turn");
+            }
+        }
+    }, AI_MOVE_DELAY_MS);
+};
 
 const randomBoatPlacement = (roomCode, user) => {
     const gameRoom = gameRooms[roomCode];
@@ -1420,7 +1441,6 @@ app.post('/api/auth/logout', async (req, res) => {
         }
 
         userSockets.delete(userId);
-        delete players[userId];
 
         io.emit("userCountUpdate", userSockets.size);
 
@@ -1468,6 +1488,18 @@ io.use((socket, next) => {
 io.on('connection', async (socket) => {
     let gameRoom;
     const userId = socket.userId; // from middleware
+    const chatLimiter = createRateLimiter(CHAT_RATE_LIMIT);
+    let lastHeartbeatWriteAt = 0;
+    // Errors in an event handler must never take the whole server (and every game) down.
+    const on = (event, listener) => {
+        socket.on(event, async (...args) => {
+            try {
+                await listener(...args);
+            } catch (error) {
+                console.error(`Socket event "${event}" failed for user ${userId}:`, error);
+            }
+        });
+    };
     const isRoomExpiring = () => Boolean(gameRoom && gameRoom.reconnectExpiryInProgress);
     const isRoomWaiting = () => Boolean(
         gameRoom && !gameRoom.start && gameRoom.status === 'waiting'
@@ -1676,12 +1708,16 @@ io.on('connection', async (socket) => {
     if (socket.recovered) {
         console.log("🔄 Session recovered", socket.id);
         console.log("socket room", socket.rooms, "socket data", socket.data)
-        const restoreResult = await restoreCurrentRoom();
-        if (!restoreResult.restored) {
-            if (socket.data.roomCode) {
-                socket.leave(socket.data.roomCode);
+        try {
+            const restoreResult = await restoreCurrentRoom();
+            if (!restoreResult.restored) {
+                if (socket.data.roomCode) {
+                    socket.leave(socket.data.roomCode);
+                }
+                await emitLoginRestore("Reconnected");
             }
-            await emitLoginRestore("Reconnected");
+        } catch (error) {
+            console.error(`Could not restore recovered session for user ${userId}:`, error);
         }
     } else {
         console.log("🆕 New connection", socket.id);
@@ -1697,15 +1733,15 @@ io.on('connection', async (socket) => {
 
     console.log("userSockets after adding in socket connection event: ", userSockets)
 
-    socket.on('heartbeat', async () => {
-        if (userId) {
-            await User.updateOne({ _id: userId }, { $set: { lastSeen: new Date() } });
+    on('heartbeat', async () => {
+        const now = Date.now();
+        if (!userId || now - lastHeartbeatWriteAt < HEARTBEAT_WRITE_INTERVAL_MS) {
+            return;
         }
+        lastHeartbeatWriteAt = now;
+        await User.updateOne({ _id: userId }, { $set: { lastSeen: new Date() } });
     });
-    socket.on("log", (msg) => {
-        console.log(msg)
-    })
-    socket.on("restoreLogin", async () => {
+    on("restoreLogin", async () => {
         console.log("Restoring user session for socket", socket.id);
         const restoreResult = await restoreCurrentRoom({ claim: false });
         if (restoreResult.pendingSocketId) {
@@ -1778,7 +1814,7 @@ io.on('connection', async (socket) => {
             await emitLoginRestore("Select Your Mode");
         }
     })
-    socket.on("reconnectGame", async () => {
+    on("reconnectGame", async () => {
         const restoreResult = await restoreCurrentRoom({ allowTakeover: true });
         if (!restoreResult.restored) {
             const message = restoreResult.pendingSocketId
@@ -2037,6 +2073,7 @@ io.on('connection', async (socket) => {
             }
         }, delay);
         reconnectExpiryTimers.set(currentRoom.roomCode, timer);
+        timer.unref(); // a pending expiry must not keep the process alive on its own
     };
 
     const startRequestedGame = async (mode, confirmedRoomCode = null) => {
@@ -2145,27 +2182,29 @@ io.on('connection', async (socket) => {
         }
     };
 
-    socket.on("requestGameStart", (mode) => {
-        startRequestedGame(mode);
-    });
-    socket.on("abandonGameAndStart", (request = {}) => {
+    on("requestGameStart", (mode) => startRequestedGame(mode));
+    on("abandonGameAndStart", (request = {}) => {
         const { mode, roomCode } = request || {};
-        startRequestedGame(mode, roomCode);
+        return startRequestedGame(mode, roomCode);
     });
-    socket.on("random", () => {
+    on("random", () => {
         if (!isRoomExpiring() && isRoomWaiting()) {
             randomBoatPlacement(socket.data.roomCode, userId);
             gameRoom.players[userId].numPlaceShip = 5;
             socket.emit("randomresult", gameRoom.players[userId].shipLoc);
         }
     })
-    socket.on("flip", () => {
+    on("flip", () => {
         if (isRoomExpiring() || !isRoomWaiting()) return;
         gameRoom.players[userId].isFlipped = !gameRoom.players[userId].isFlipped;
         socket.emit("flip", gameRoom.players[userId].isFlipped)
     })
-    socket.on("selectShip", (shipName) => {
+    on("selectShip", (shipName) => {
         if (isRoomExpiring() || !isRoomWaiting()) return;
+        if (!isShipName(shipName)) {
+            socket.emit("alert", "Unknown ship selected.");
+            return;
+        }
         if (gameRoom.players[userId].shipLoc[shipName].length == 0) {
             if (gameRoom.players[userId].activeShip == shipName) {
                 gameRoom.players[userId].activeShip = null;
@@ -2179,7 +2218,7 @@ io.on('connection', async (socket) => {
             socket.emit("alert", "This ship is already placed, your game is potentially modified illegally, consider refreshing the page");
         }
     })
-    socket.on("shipPlacement", (location) => {
+    on("shipPlacement", (location) => {
         if (isRoomExpiring() || !isRoomWaiting()) return;
         if (gameRoom.players[userId].activeShip == null || gameRoom.players[userId].shipLoc[gameRoom.players[userId].activeShip].length != 0) {
             socket.emit("alert", "This ship is already placed on the board or the ship has not been selected, and your game is potentially modified illegally, consider refreshing the page")
@@ -2207,8 +2246,12 @@ io.on('connection', async (socket) => {
             }
         }
     })
-    socket.on("shipReplacement", (shipName, index) => {
+    on("shipReplacement", (shipName, index) => {
         if (isRoomExpiring() || !isRoomWaiting()) return;
+        if (!isShipName(shipName) || !isValidCell(index)) {
+            socket.emit("alert", "Unknown ship selected.");
+            return;
+        }
         if (gameRoom.players[userId].shipLoc[shipName].length == 0) {
             socket.emit("alert", "There is an issue with ship replacement, your game is potentially modified illegally, consider refreshing the page")
             socket.emit("selectShip", null);
@@ -2227,7 +2270,7 @@ io.on('connection', async (socket) => {
             gameRoom.players[userId].numPlaceShip--;
         }
     })
-    socket.on("start", () => {
+    on("start", () => {
         if (isRoomExpiring() || !isRoomWaiting()) return;
         if (gameRoom.isSinglePlayer == true && gameRoom.start == false) {
             if (gameRoom.players[userId].numPlaceShip == 5) {
@@ -2276,7 +2319,7 @@ io.on('connection', async (socket) => {
         // gameRoom.players[userId].displayGrid()
         //gameStartTime = new Date();
     })
-    socket.on("restartSinglePlayer", () => {
+    on("restartSinglePlayer", () => {
         if (!gameRoom || isRoomExpiring() || !gameRoom.isSinglePlayer || !gameRoom.players[userId]) {
             return;
         }
@@ -2309,18 +2352,19 @@ io.on('connection', async (socket) => {
         gameRoom.gameStartTime = null;
         gameRoom.gameEndPromise = null;
         gameRoom.savedGame = null;
-        AIFirstTimeHitNewShip = false;
 
         notifyOtherSocketsGameClaimed(gameRoom.roomCode);
         socket.emit("restartGame");
         socket.emit("message", timestampMessage(createShipLocationMessage(player.shipLoc)));
     });
-    socket.on("ostart", () => {
+    on("ostart", () => {
         if (isRoomExpiring()) return;
-        //gameRoom.players[userId].messages.push({ [gameRoom.players[userId].userName] :  JSON.stringify(gameRoom.players[userId].shipLoc) });
-        socket.emit("message", timestampMessage(createShipLocationMessage(gameRoom.players[userId].shipLoc)))
+        const player = gameRoom && gameRoom.players[userId];
+        if (!player) return;
+        socket.emit("message", timestampMessage(createShipLocationMessage(player.shipLoc)))
     })
-    socket.on("attack", async (pos) => {
+    on("attack", async (pos) => {
+        if (!isValidCell(pos)) return;
         if (gameRoom && gameRoom.start && gameRoom.status === 'in_progress' && !isRoomExpiring()) {
             const attacker = gameRoom.players[userId];
             const opponentId = attacker && attacker.opponent;
@@ -2328,6 +2372,10 @@ io.on('connection', async (socket) => {
             if (!attacker || attacker.disconnecting ||
                 !opponent ||
                 opponent.disconnecting) {
+                return;
+            }
+            // The server owns turn order: ignore attacks outside the player's turn or while the AI is moving.
+            if (gameRoom.turn !== userId) {
                 return;
             }
             switch (opponent.board[pos]) {
@@ -2345,44 +2393,70 @@ io.on('connection', async (socket) => {
                     handleMissComm(userId, opponentId, pos, gameRoom.roomCode);
                     if (gameRoom.isSinglePlayer) {
                         socket.emit("info", "The AI is thinking ...")
-                        const roomCode = gameRoom.roomCode;
-                        setTimeout(async () => { await computerMove(userId, socket, opponentId, roomCode) }, 500)
+                        scheduleComputerMove(userId, socket, opponentId, gameRoom.roomCode);
                     }
                     break;
                 }
             }
         }
     })
-    socket.on('command', (commandString) => {
-        try {
-            if (isRoomExpiring() || !isRoomWaiting()) return;
-
-            const command = JSON.parse(commandString);
-            if (isValidShipPlacement(command)) {
-                gameRoom.players[userId].shipLoc = command;
-                gameRoom.players[userId].board = Array(100).fill(0);
-                for (const ship in command) {
-                    if (command.hasOwnProperty(ship)) {
-                        command[ship].forEach((position) => {
-                            gameRoom.players[userId].board[position] = 1;
-                        });
-                    }
-                }
-                gameRoom.players[userId].numPlaceShip = 5;
-                socket.emit("randomresult", gameRoom.players[userId].shipLoc);
-            } else {
-                socket.emit('alert', 'Invalid command format');
-            }
-        } catch (e) {
-            socket.emit('error', 'Invalid JSON format');
+    on('command', (commandString) => {
+        if (isRoomExpiring() || !isRoomWaiting()) return;
+        if (typeof commandString !== 'string' || commandString.length > COMMAND_MAX_LENGTH) {
+            socket.emit('alert', 'Invalid command format');
+            return;
         }
+
+        let command;
+        try {
+            command = JSON.parse(commandString);
+        } catch {
+            socket.emit('error', 'Invalid JSON format');
+            return;
+        }
+
+        if (!isValidShipPlacement(command)) {
+            socket.emit('alert', 'Invalid command format');
+            return;
+        }
+
+        // Keep only the known ships so unexpected keys never reach the game state.
+        const player = gameRoom.players[userId];
+        const placement = {};
+        for (const shipName of Object.keys(ships)) {
+            placement[shipName] = [...command[shipName]];
+        }
+        player.shipLoc = placement;
+        player.board = Array(100).fill(0);
+        Object.values(placement).forEach((positions) => {
+            positions.forEach((position) => {
+                player.board[position] = 1;
+            });
+        });
+        player.numPlaceShip = 5;
+        socket.emit("randomresult", player.shipLoc);
     })
-    socket.on('message', (message) => {
-        if (isRoomExpiring()) return;
-        const chatMessage = addMessage(gameRoom, { [gameRoom.players[userId].userName]: message });
+    on('message', (message) => {
+        if (!gameRoom || isRoomExpiring()) return;
+        const player = gameRoom.players[userId];
+        if (!player) return;
+
+        const validation = validateChatText(message);
+        if (!validation.ok) {
+            if (validation.reason === 'too_long') {
+                socket.emit("info", `Messages can be at most ${CHAT_MESSAGE_MAX_LENGTH} characters.`);
+            }
+            return;
+        }
+        if (!chatLimiter.tryConsume()) {
+            socket.emit("info", "You are sending messages too quickly. Please wait a moment.");
+            return;
+        }
+
+        const chatMessage = addMessage(gameRoom, { [player.userName]: validation.text });
         io.to(gameRoom.roomCode).emit("message", chatMessage)
     });
-    socket.on('disconnect', async (reason, details) => {  // now it is using oquit of the opponent on the server side to subtract connected clients
+    const handleDisconnect = async (reason, details) => {  // now it is using oquit of the opponent on the server side to subtract connected clients
         console.log(socket.id, "Disconnected in server side because", reason, "details", details);
         console.log("in socket.on disconnect: socket.rooms", socket.rooms, "socket.data.roomCode", socket.data.roomCode)
         const forceDisconnect = reason == "server namespace disconnect" ||
@@ -2504,6 +2578,9 @@ io.on('connection', async (socket) => {
                 }
             }
         }
+    };
+
+    const removeUserSocket = () => {
         const sockets = userSockets.get(userId);
         if (sockets) {
             sockets.delete(socket.id);
@@ -2514,7 +2591,14 @@ io.on('connection', async (socket) => {
             }
             console.log("userSockets after deleting in disconnect event", userSockets)
         }
+    };
 
+    on('disconnect', async (reason, details) => {
+        try {
+            await handleDisconnect(reason, details);
+        } finally {
+            removeUserSocket();
+        }
     })
 
     const handleHome = async (claimDisconnectedOpponentWin = false) => {
@@ -2654,8 +2738,8 @@ io.on('connection', async (socket) => {
         }
     };
 
-    socket.on("home", () => handleHome());
-    socket.on("claimWin", () => handleHome(true));
+    on("home", () => handleHome());
+    on("claimWin", () => handleHome(true));
 
     //     socket.on("oquit", () => {
     //         // let tempMessage = gameRoom.players[userId].messages
@@ -2739,6 +2823,17 @@ async function shutdown(signal) {
 if (require.main === module) {
     process.on('SIGINT', () => shutdown('SIGINT'));
     process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+    // After an unexpected error the process state is unknown: log it, shut down cleanly, and
+    // let the process manager restart the server (force exit if shutdown hangs).
+    const handleFatalError = (kind) => (error) => {
+        console.error(`Fatal ${kind}:`, error);
+        process.exitCode = 1;
+        setTimeout(() => process.exit(1), 10000).unref();
+        shutdown(kind);
+    };
+    process.on('uncaughtException', handleFatalError('uncaughtException'));
+    process.on('unhandledRejection', handleFatalError('unhandledRejection'));
 
     startServer().catch(async (error) => {
         console.error('Server startup failed:', error);

@@ -51,6 +51,7 @@ const Chat = ({ messages, input, sendMessage, handleInputChange, multiPlayer, us
         <div className="chat-input-container">
           <textarea
             value={input}
+            maxLength={500}
             onChange={(e) => handleInputChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {

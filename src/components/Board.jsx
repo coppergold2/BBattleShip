@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import Command from './Command'
+import { useEffect, useState } from 'react';
+import { isNil } from '../utils/isNil';
 
 const Board = ({
   className, turn, obCellClass, pbCellClass, activeShip, shipLocHover,
@@ -12,10 +12,12 @@ const Board = ({
   const [unavailableAttackHintCell, setUnavailableAttackHintCell] = useState(null);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- prop-driven reset: drops the touch placement draft when the turn or selected ship changes
     setDraftPlacementCell(null);
   }, [activeShip, turn]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- prop-driven reset: drops the touch attack draft and hint when the turn changes
     setDraftAttackCell(null);
     setUnavailableAttackHintCell(null);
   }, [turn]);
@@ -38,7 +40,7 @@ const Board = ({
 
   const isUnavailableAttackCell = (index) => {
     const cell = obCellClass && obCellClass[index];
-    return cell != null && (cell.hit || cell.miss);
+    return !isNil(cell) && (cell.hit || cell.miss);
   };
 
   const handlePlacementCellClick = (index, event) => {
@@ -86,7 +88,7 @@ const Board = ({
       pbCellClass.forEach((element, index) => {
         if (element.shipName !== null) {
           classNameArr[index] = "cell " + element.shipName;
-          if (turn == null) {
+          if (isNil(turn)) {
             classNameArr[index] += " grab";
           }
         } else {
@@ -97,7 +99,7 @@ const Board = ({
         } else if (element.omiss === true) {
           classNameArr[index] += " miss";
         }
-        if (turn != null && element.ohit === false && element.omiss === false && element.possHitLocation === true) {
+        if (!isNil(turn) && element.ohit === false && element.omiss === false && element.possHitLocation === true) {
           classNameArr[index] += " possHit"
         }
       });
@@ -107,7 +109,7 @@ const Board = ({
           classNameArr[index] = "cell " + element.shipName;
         } else {
           classNameArr[index] = "cell";
-          if (element.unHitShip != null) {
+          if (!isNil(element.unHitShip)) {
             classNameArr[index] += " " + element.unHitShip + " loser"
           }
         }
@@ -116,7 +118,7 @@ const Board = ({
         } else if (element.miss === true) {
           classNameArr[index] += " miss";
         }
-        if (element.shipName === null && element.hit === false && element.miss === false && turn == true) {
+        if (element.shipName === null && element.hit === false && element.miss === false && turn === true) {
           classNameArr[index] += " grab";
         }
       });

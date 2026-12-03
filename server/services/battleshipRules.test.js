@@ -2,7 +2,9 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const {
     getShipPlacement,
+    isShipName,
     isShipVertical,
+    isValidCell,
     isValidShipPlacement,
     checkAdjacentCells
 } = require('./battleshipRules');
@@ -97,4 +99,22 @@ test('returns only valid adjacent directions when extending an AI hit', () => {
     const candidates = checkAdjacentCells(44, new Set([34, 54]), 3, true, [44]);
 
     assert.deepEqual(candidates, [34, -1, 54, -1]);
+});
+
+test('accepts only real ship names, including inherited object keys', () => {
+    for (const name of ['carrier', 'battleship', 'cruiser', 'submarine', 'destroyer']) {
+        assert.equal(isShipName(name), true);
+    }
+    for (const value of ['not-a-ship', '', '__proto__', 'constructor', 'toString', null, undefined, 5, ['carrier']]) {
+        assert.equal(isShipName(value), false);
+    }
+});
+
+test('accepts only integer board cells from 0 to 99', () => {
+    for (const cell of [0, 1, 55, 99]) {
+        assert.equal(isValidCell(cell), true);
+    }
+    for (const value of [-1, 100, 1.5, NaN, Infinity, '5', [5], null, undefined, {}, true]) {
+        assert.equal(isValidCell(value), false);
+    }
 });

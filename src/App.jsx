@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import './App.css'
 import Game from './components/Game'
 import Home from './components/Home'
 import Login from './components/Login'
 import api from './services/api';
 import { createSocket } from './services/socket';
-import packageJson from '../package.json';
+import { IS_DEV, publicUrl } from './config';
+import { isNil } from './utils/isNil';
 
 const App = () => {
   const socket = useRef();
@@ -67,7 +68,7 @@ const App = () => {
   const [homeConfirmation, setHomeConfirmation] = useState(null);
   const [opponentDisconnected, setOpponentDisconnected] = useState(false);
   useEffect(() => {
-    if (process.env.NODE_ENV !== 'development') return;
+    if (!IS_DEV) return;
 
     const disconnectForReconnectTest = () => {
       const currentSocket = socket.current;
@@ -216,13 +217,34 @@ const App = () => {
     setPendingGameStart(null);
   }
 
+  const logoutTasks = () => {
+    setConnectionStatus('disconnected');
+    // 1. Clear heartbeat interval (if you're storing it somewhere)
+    clearInterval(heartbeatInterval.current);
+    heartbeatInterval.current = null;
+
+    // 2. Disconnect socket if exists
+    if (socket.current) {
+      socket.current.disconnect();
+      socket.current = null;
+    }
+
+    // 3. Clear token and state
+    reset();
+    setIsLoggedIn(false);
+    setNumOnline(0);
+    console.log("login false here 3")
+    setHomeStats({ id: "", userName: "", lastTenGames: [], allGameStats: { wins: 0, losses: 0, winRate: 0 } });
+
+    document.title = "BattleShip";
+  }
+
   // Call this after login:
   const connectSocket = () => {
     clearInterval(heartbeatInterval.current);
     heartbeatInterval.current = null;
     setConnectionStatus('connecting');
     if (socket.current) {
-      socket.current.emit("log", "called disconnect on connectSocket first if Statement")
       socket.current.off();
       socket.current.disconnect();
       socket.current = null;
@@ -381,12 +403,12 @@ const App = () => {
       reset(true)
       setIsLoggedIn(true);
       setConnectionStatus('connected');
-      setHomeStats((prevHomeStats) => ({
+      setHomeStats({
         id: userId,
         userName: userName,
         lastTenGames: games,
         allGameStats: allGameStats
-      }));
+      });
       document.title = `BattleShip - ${userName}`
       setInfo(msg)
       console.log("restoreLogin is runned")
@@ -434,10 +456,10 @@ const App = () => {
         });
 
         for (let index = 0; index < player.board.length; index++) {
-          if (player.board[index] == 2 || player.board[index] == 4) {
+          if (player.board[index] === 2 || player.board[index] === 4) {
             newCellClass[index].ohit = true;
           }
-          else if (player.board[index] == 3) {
+          else if (player.board[index] === 3) {
             newCellClass[index].omiss = true;
           }
         }
@@ -459,7 +481,7 @@ const App = () => {
           newCellClass[pos].miss = true;
         }
         for (let ship in destroyedShips) {
-          if (destroyedShips.hasOwnProperty(ship)) {
+          if (Object.hasOwn(destroyedShips, ship)) {
             for (let pos of destroyedShips[ship]) {
               newCellClass[pos].shipName = ship
             }
@@ -598,11 +620,11 @@ const App = () => {
       //     })))
     })
     socket.current.on("oquit", (msg, games, allGameStats, unhitShips) => {
-      if (msg != null) {
+      if (!isNil(msg)) {
         setInfo(msg);
       }
       revealUnhitOpponentShips(unhitShips);
-      if (games != null) {
+      if (!isNil(games)) {
         setGameFinished(true);
         setTurn(false);
         setHomeStats((prevHomeStats) => ({
@@ -615,7 +637,7 @@ const App = () => {
     })
 
     socket.current.on("home", (games, allGameStats) => {
-      if (games != null) {
+      if (!isNil(games)) {
         setHomeStats((prevHomeStats) => ({
           ...prevHomeStats,
           lastTenGames: games,
@@ -828,7 +850,7 @@ const App = () => {
       })
     })
     socket.current.on("win", (msg, games, allGameStats) => {
-      if (msg != null) {
+      if (!isNil(msg)) {
         setInfo(msg)
         setTurn(false)
         setGameFinished(true);
@@ -910,7 +932,6 @@ const App = () => {
       clearInterval(heartbeatInterval.current);
       heartbeatInterval.current = null;
       if (socket.current) {
-        socket.current.emit("log", "called disconnect on useEffect cleanup");
         socket.current.disconnect();
         socket.current = null;
       }
@@ -1015,7 +1036,7 @@ const App = () => {
     const shipSize = ships[activeShip];
     const isValidLocation = (loc) => loc >= 0 && loc < 100;
     const isLocationOccupied = (loc) => {
-      return pbCellClass != null && pbCellClass[loc] != null && pbCellClass[loc].shipName != null;
+      return !isNil(pbCellClass) && !isNil(pbCellClass[loc]) && !isNil(pbCellClass[loc].shipName);
     };
     let result = new Set();
     if (isFlipped) {
@@ -1043,7 +1064,7 @@ const App = () => {
         }
       }
     }
-    if (result != null && result.size != 0) {
+    if (!isNil(result) && result.size !== 0) {
       setShipPlacementValid(true);
       setShipLocHover(result);
     }
@@ -1063,11 +1084,13 @@ const App = () => {
   };
 
   useEffect(() => {
-    if (shipLocHover != null) {
+    if (!isNil(shipLocHover)) {
       const shipLocs = Array.from(shipLocHover).map(Number);
       const firstShipCell = Math.min(...shipLocs);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- re-validates the hover preview after an orientation or placement change
       handleShipHover(firstShipCell)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- must only re-run when orientation or placements change; handleShipHover sets shipLocHover, so depending on it would loop
   }, [isFlipped, placedShips])
 
   useEffect(() => {
@@ -1086,6 +1109,7 @@ const App = () => {
   // }, [isLoggedIn]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- shows the loading overlay while the mount-time session check runs
     setIsLoading(true);
     console.log("verifyToken useEffect runned");
 
@@ -1108,6 +1132,7 @@ const App = () => {
       .finally(() => {
         setIsLoading(false);
       });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the session check must run once on mount; connectSocket is recreated on every render
   }, []);
 
   const handleCellClick = (id) => {
@@ -1139,7 +1164,7 @@ const App = () => {
 
   const sendMessage = (type) => {
     if (input.trim()) {
-      if (!(type == 'message' && chatEnable == false)) {
+      if (!(type === 'message' && chatEnable === false)) {
         const message = input.trim();
         socket.current.emit(type, message);
         setInput('');
@@ -1158,7 +1183,7 @@ const App = () => {
   // }
 
   const handleNewUserClick = () => {
-    if (register == false) {
+    if (register === false) {
       setRegister(true)
       resetForm()
     }
@@ -1181,28 +1206,6 @@ const App = () => {
   }
   const handleCellHoverOut = () => {
     setHoveredCell(null);
-  }
-  const logoutTasks = () => {
-    setConnectionStatus('disconnected');
-    // 1. Clear heartbeat interval (if you're storing it somewhere)
-    clearInterval(heartbeatInterval.current);
-    heartbeatInterval.current = null;
-
-    // 2. Disconnect socket if exists
-    if (socket.current) {
-      socket.current.emit("log", "called disconnect on logoutTasks function")
-      socket.current.disconnect();
-      socket.current = null;
-    }
-
-    // 3. Clear token and state
-    reset();
-    setIsLoggedIn(false);
-    setNumOnline(0);
-    console.log("login false here 3")
-    setHomeStats({ id: "", userName: "", lastTenGames: [], allGameStats: { wins: 0, losses: 0, winRate: 0 } });
-
-    document.title = "BattleShip";
   }
   const handleLogout = () => {
     setIsLoading(true);
@@ -1317,6 +1320,7 @@ const App = () => {
         </div>
       )}
       {homeConfirmation !== null && (
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- backdrop click is a pointer shortcut; keyboard users dismiss the dialog with Escape (native cancel event)
         <dialog
           ref={homeDialogRef}
           className="home-confirmation-dialog"
@@ -1593,7 +1597,7 @@ const App = () => {
       ) : null}
       <hr style={{ marginTop: "5rem", borderColor: "#ccc" }} />
       <footer className="footer">
-        MIT Licensed · <a href="https://github.com/coppergold2/BBattleShip" style={{ color: "dfff00" }} target="_blank" rel="noopener noreferrer">View Source on GitHub</a> · <a className="footer-version-link" href={`${process.env.PUBLIC_URL || ''}/release-notes.html`} target="_blank" rel="noopener noreferrer" aria-label={`Version ${packageJson.version} release notes (opens in a new tab)`}>Version {packageJson.version}</a>
+        MIT Licensed · <a className="footer-source-link" href="https://github.com/coppergold2/BBattleShip" target="_blank" rel="noopener noreferrer">View Source on GitHub</a> · <a className="footer-version-link" href={publicUrl('release-notes.html')} target="_blank" rel="noopener noreferrer" aria-label={`Version ${__APP_VERSION__} release notes (opens in a new tab)`}>Version {__APP_VERSION__}</a>
       </footer>
     </>
   );
