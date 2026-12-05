@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Command from './Command'
 
 const Board = ({
@@ -10,7 +10,7 @@ const Board = ({
   const [draftPlacementCell, setDraftPlacementCell] = useState(null);
   const [draftAttackCell, setDraftAttackCell] = useState(null);
   const [unavailableAttackHintCell, setUnavailableAttackHintCell] = useState(null);
-
+  const lastPointerTouchRef = useRef(false);
   useEffect(() => {
     setDraftPlacementCell(null);
   }, [activeShip, turn]);
@@ -18,6 +18,10 @@ const Board = ({
   useEffect(() => {
     setDraftAttackCell(null);
     setUnavailableAttackHintCell(null);
+    if (className === 'opponent-board' && lastPointerTouchRef.current && handleCellHoverOut) {
+      handleCellHoverOut();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turn]);
 
   const isTouchInput = (event) => {
@@ -159,8 +163,16 @@ const Board = ({
                 turn == null && activeShip != null && className === 'player-board' && pbCellClass[index].shipName == null ? (event) => handlePlacementCellClick(index, event) :
                   turn == null && className === 'player-board' && pbCellClass[index].shipName != null ? () => { handleShipReplacement(pbCellClass[index].shipName, index); } : null
             }
+            onPointerEnter={(event) => {
+              lastPointerTouchRef.current = event.pointerType === 'touch';
+            }}
+            onPointerDown={(event) => {
+              lastPointerTouchRef.current = event.pointerType === 'touch';
+            }}
             onMouseEnter={() => {
               if (className === 'opponent-board') {
+                // Touch taps emulate mouseenter; treating that as hover would pre-highlight the cell without a draft.
+                if (lastPointerTouchRef.current) return;
                 setUnavailableAttackHintCell(null);
                 handleCellHover(index);
               } else if (turn == null && activeShip != null && className === 'player-board' && pbCellClass[index].shipName == null) {
@@ -196,11 +208,6 @@ const Board = ({
         <div className="placement-feedback" role="status" aria-live="polite">
           {shipPlacementError || (shipPlacementValid === false ? 'This ship cannot be placed here.' :
             draftPlacementCell != null ? 'Ship preview selected. Tap the same cell again to place.' : '')}
-        </div>
-      )}
-      {className === 'opponent-board' && turn === true && draftAttackCell != null && (
-        <div className="placement-feedback" role="status" aria-live="polite">
-          Attack target selected. Tap the same cell again to attack.
         </div>
       )}
       {className === 'opponent-board' && turn === true &&

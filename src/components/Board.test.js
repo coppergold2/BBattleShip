@@ -275,7 +275,7 @@ test('shows unavailable attack feedback on touch, but not on mouse hover', () =>
 
 test('requires a second tap on the same cell to attack on touch input', () => {
   const handleCellClick = jest.fn();
-  const { container, getByRole } = render(
+  const { container, queryByRole } = render(
     <Board
       className="opponent-board"
       turn={true}
@@ -292,7 +292,8 @@ test('requires a second tap on the same cell to attack on touch input', () => {
   firePointerClick(cells[5], 'touch');
   expect(handleCellClick).not.toHaveBeenCalled();
   expect(cells[5]).toHaveClass('attack-draft');
-  expect(getByRole('status')).toHaveTextContent('Tap the same cell again to attack.');
+  // No status banner: it would shift the board layout on every draft.
+  expect(queryByRole('status')).not.toBeInTheDocument();
 
   firePointerClick(cells[6], 'touch');
   expect(handleCellClick).not.toHaveBeenCalled();
@@ -301,4 +302,28 @@ test('requires a second tap on the same cell to attack on touch input', () => {
 
   firePointerClick(cells[6], 'touch');
   expect(handleCellClick).toHaveBeenCalledWith(6);
+});
+
+test('ignores touch-emulated hover during the AI turn so the first tap after it is not pre-highlighted', () => {
+  const handleCellHover = jest.fn();
+  const { container } = render(
+    <Board
+      className="opponent-board"
+      turn={false}
+      pbCellClass={emptyCells()}
+      obCellClass={emptyCells()}
+      stats={{ numHits: 1, numMisses: 2, onumHits: 3, onumMisses: 4 }}
+      handleCellClick={jest.fn()}
+      handleCellHoverOut={jest.fn()}
+      handleCellHover={handleCellHover}
+    />
+  );
+  const targetCell = container.querySelectorAll('.opponent-board .cell')[5];
+
+  const pointerEnter = createEvent.pointerOver(targetCell);
+  Object.defineProperty(pointerEnter, 'pointerType', { value: 'touch' });
+  fireEvent(targetCell, pointerEnter);
+  fireEvent.mouseEnter(targetCell);
+
+  expect(handleCellHover).not.toHaveBeenCalled();
 });
