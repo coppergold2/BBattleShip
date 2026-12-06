@@ -54,6 +54,7 @@ test('checks the API session and shows the login form when signed out', async ()
 
   expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
   expect(screen.getByText(`Version ${packageJson.version}`)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'View Source on GitHub' })).toHaveStyle({ color: '#dfff00' });
   const releaseNotes = screen.getByRole('link', {
     name: `Version ${packageJson.version} release notes (opens in a new tab)`,
   });

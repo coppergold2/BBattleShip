@@ -8,17 +8,19 @@ const User = require('./models/User');
 const Game = require('./models/Game');
 const { server, io } = require('./index');
 
-function nextEvent(socket, event) {
+function nextEvent(socket, event, predicate = () => true) {
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
             socket.off(event, handler);
             reject(new Error(`Timed out waiting for ${event}`));
         }, 3000);
         const handler = (...args) => {
+            if (!predicate(...args)) return;
             clearTimeout(timer);
+            socket.off(event, handler);
             resolve(args);
         };
-        socket.once(event, handler);
+        socket.on(event, handler);
     });
 }
 
@@ -29,7 +31,8 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
     mock.method(User, 'findById', async (id) => users.get(String(id)));
     mock.method(User, 'findByIdAndUpdate', async (id) => users.get(String(id)));
     mock.method(User, 'updateOne', async () => ({}));
-    mock.method(Game.prototype, 'save', async function () { return this; });
+    let saveGame = async (game) => game;
+    mock.method(Game.prototype, 'save', async function () { return saveGame(this); });
     mock.method(Game, 'find', () => ({
         sort() { return this; },
         populate() { return this; },
@@ -75,17 +78,30 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         socket.emit('requestGameStart', mode);
         await started;
     };
-    const startMatch = async (socket) => {
+    const startMatch = async (socket, playerFleet = null) => {
         const placement = nextEvent(socket, 'randomresult');
-        socket.emit('random');
+        if (playerFleet) {
+            socket.emit('command', JSON.stringify(playerFleet));
+        } else {
+            socket.emit('random');
+        }
         await placement;
         const started = nextEvent(socket, 'start');
-        socket.emit('start');
-        await started;
+        const values = [0, 0, 0, 0.1, 0, 0.2, 0, 0.3, 0, 0.4];
+        const random = mock.method(Math, 'random', () => {
+            assert.ok(values.length > 0, 'unexpected random call during AI placement');
+            return values.shift();
+        });
+        try {
+            socket.emit('start');
+            await started;
+        } finally {
+            random.mock.restore();
+        }
     };
     const finishSinglePlayer = async (owner, observer) => {
         const finished = nextEvent(observer, 'reconnectAvailable');
-        for (let position = 0; position < 100; position++) {
+        for (const position of [0, 1, 2, 3, 4, 10, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41]) {
             owner.emit('attack', position);
         }
         const [availability] = await finished;
@@ -103,6 +119,220 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         socket.emit('command', JSON.stringify(fleet));
         await placement;
     };
+
+    await t.test('rejects room events before joining and invalid ship names', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        for (const event of ['message', 'ostart']) {
+            const alert = nextEvent(socket, 'alert');
+            socket.emit(event, 'hello');
+            assert.match((await alert)[0], /Join a game/);
+        }
+
+        await startGame(socket, 'singleplayer');
+        for (const event of ['selectShip', 'shipReplacement']) {
+            for (const name of ['unknown', '__proto__', null]) {
+                const alert = nextEvent(socket, 'alert');
+                socket.emit(event, name, 0);
+                assert.equal((await alert)[0], 'Invalid ship name.');
+            }
+        }
+        const selected = nextEvent(socket, 'selectShip');
+        socket.emit('selectShip', 'destroyer');
+        assert.equal((await selected)[0], 'destroyer');
+        const home = nextEvent(socket, 'home');
+        socket.emit('home');
+        await home;
+    });
+
+    await t.test('room codes use only allowed characters', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        const random = mock.method(Math, 'random', () => 9 / 33);
+        try {
+            await startGame(socket, 'singleplayer');
+        } finally {
+            random.mock.restore();
+        }
+        assert.match(user.currGameRoom, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
+        const home = nextEvent(socket, 'home');
+        socket.emit('home');
+        await home;
+    });
+
+    await t.test('validates attacks and enforces multiplayer turns while retaining turns on hits', async (subtest) => {
+        const firstUser = makeUser();
+        const secondUser = makeUser();
+        const [first] = await connectTabs(subtest, firstUser);
+        const [second] = await connectTabs(subtest, secondUser);
+        await startGame(first, 'multiplayer');
+        await startGame(second, 'multiplayer');
+        await placeFleet(first);
+        await placeFleet(second);
+        const started = nextEvent(first, 'start');
+        const opponentStarted = nextEvent(second, 'info');
+        first.emit('start');
+        await started;
+        await opponentStarted;
+
+        const outOfTurn = nextEvent(second, 'info');
+        second.emit('attack', 99);
+        assert.equal((await outOfTurn)[0], 'Please wait for your turn.');
+        for (const pos of ['0', -1, 100, 1.5, null, {}, [0]]) {
+            const alert = nextEvent(first, 'alert');
+            first.emit('attack', pos);
+            assert.equal((await alert)[0], 'Invalid attack position.');
+        }
+        const firstHit = nextEvent(first, 'hit');
+        first.emit('attack', 0);
+        assert.deepEqual((await firstHit).slice(0, 2), [0, 1]);
+        const secondHit = nextEvent(first, 'hit');
+        const destroyed = nextEvent(first, 'destroy');
+        first.emit('attack', 1);
+        assert.deepEqual((await secondHit).slice(0, 2), [1, 2]);
+        assert.equal((await destroyed)[0][0], 'destroyer');
+        const miss = nextEvent(first, 'miss');
+        first.emit('attack', 99);
+        assert.deepEqual((await miss).slice(0, 2), [99, 1]);
+        const rejected = nextEvent(first, 'info');
+        first.emit('attack', 98);
+        assert.equal((await rejected)[0], 'Please wait for your turn.');
+        const opponentMiss = nextEvent(second, 'miss');
+        second.emit('attack', 99);
+        assert.deepEqual((await opponentMiss).slice(0, 2), [99, 1]);
+        const nextMiss = nextEvent(first, 'miss');
+        first.emit('attack', 98);
+        assert.deepEqual((await nextMiss).slice(0, 2), [98, 2]);
+
+        const home = nextEvent(first, 'home');
+        first.emit('home');
+        await home;
+        const secondHome = nextEvent(second, 'home');
+        second.emit('home');
+        await secondHome;
+    });
+
+    await t.test('AI turns cannot overlap and targeting state is isolated between games', async (subtest) => {
+        const firstUser = makeUser();
+        const secondUser = makeUser();
+        const [first] = await connectTabs(subtest, firstUser);
+        const [second] = await connectTabs(subtest, secondUser);
+        const targetFleet = {
+            carrier: [34, 44, 54, 64, 74],
+            battleship: [0, 1, 2, 3],
+            cruiser: [10, 11, 12],
+            submarine: [20, 21, 22],
+            destroyer: [90, 91]
+        };
+        await startGame(first, 'singleplayer');
+        await startGame(second, 'singleplayer');
+        await startMatch(first, targetFleet);
+        await startMatch(second, targetFleet);
+
+        const random = mock.method(Math, 'random', () => 0);
+        try {
+            const thinking = nextEvent(first, 'info');
+            const firstHit = nextEvent(first, 'ohit');
+            first.emit('attack', 99);
+            assert.equal((await thinking)[0], 'The AI is thinking ...');
+            const rejected = nextEvent(first, 'info');
+            first.emit('attack', 98);
+            assert.equal((await rejected)[0], 'Please wait for your turn.');
+            assert.equal((await firstHit)[0], 44);
+
+            const secondFirstHit = nextEvent(second, 'ohit');
+            const firstSecondHit = nextEvent(first, 'ohit');
+            const firstMiss = nextEvent(first, 'omiss');
+            const firstTurn = nextEvent(first, 'turn');
+            second.emit('attack', 99);
+            assert.equal((await firstSecondHit)[0], 34);
+            assert.equal((await secondFirstHit)[0], 44);
+            assert.equal((await firstMiss)[0], 24);
+            await firstTurn;
+
+            const nextHit = nextEvent(first, 'ohit');
+            first.emit('attack', 98);
+            assert.equal((await nextHit)[0], 54);
+        } finally {
+            random.mock.restore();
+            for (const socket of [first, second]) {
+                const home = nextEvent(socket, 'home');
+                socket.emit('home');
+                await home;
+            }
+        }
+    });
+
+    await t.test('delivers an AI turn to the socket that takes over during a move', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        const playerFleet = {
+            carrier: [0, 1, 2, 3, 4],
+            battleship: [10, 11, 12, 13],
+            cruiser: [20, 21, 22],
+            submarine: [30, 31, 32],
+            destroyer: [40, 41]
+        };
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner, playerFleet);
+        const random = mock.method(Math, 'random', () => 0);
+        try {
+            const miss = nextEvent(owner, 'miss');
+            owner.emit('attack', 99);
+            await miss;
+            const restored = nextEvent(otherTab, 'restoreGame');
+            const turn = nextEvent(otherTab, 'turn');
+            otherTab.emit('reconnectGame');
+            await restored;
+            await turn;
+            const nextMiss = nextEvent(otherTab, 'miss');
+            otherTab.emit('attack', 98);
+            assert.deepEqual((await nextMiss).slice(0, 2), [98, 2]);
+        } finally {
+            random.mock.restore();
+            const home = nextEvent(otherTab, 'home');
+            otherTab.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('rejects attacks while a winning result is being saved', async (subtest) => {
+        const user = makeUser();
+        const [owner] = await connectTabs(subtest, user);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner);
+        let releaseSave;
+        let saveStarted;
+        const saving = new Promise((resolve) => { saveStarted = resolve; });
+        const release = new Promise((resolve) => { releaseSave = resolve; });
+        saveGame = async (game) => {
+            saveStarted();
+            await release;
+            return game;
+        };
+        try {
+            for (const pos of [0, 1, 2, 3, 4, 10, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41]) {
+                owner.emit('attack', pos);
+            }
+            await saving;
+            let extraMiss = false;
+            owner.on('miss', () => { extraMiss = true; });
+            const barrier = nextEvent(owner, 'message', (message) => message.Player === 'after winning');
+            owner.emit('attack', 99);
+            owner.emit('message', 'after winning');
+            await barrier;
+            assert.equal(extraMiss, false);
+            const win = nextEvent(owner, 'win');
+            releaseSave();
+            await win;
+        } finally {
+            releaseSave();
+            saveGame = async (game) => game;
+            const home = nextEvent(owner, 'home');
+            owner.emit('home');
+            await home;
+        }
+    });
 
     for (const mode of ['singleplayer', 'multiplayer']) {
         await t.test(`starting ${mode} notifies the other tabs`, async (subtest) => {
