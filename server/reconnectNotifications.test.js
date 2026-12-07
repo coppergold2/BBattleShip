@@ -145,6 +145,28 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await home;
     });
 
+    await t.test('validates chat and treats an admin username as a player', async (subtest) => {
+        const user = makeUser();
+        user.userName = 'admin';
+        const [socket] = await connectTabs(subtest, user);
+        await startGame(socket, 'singleplayer');
+
+        for (const invalid of ['', '   ', null, {}, 'x'.repeat(1001)]) {
+            const alert = nextEvent(socket, 'alert');
+            socket.emit('message', invalid);
+            assert.match((await alert)[0], /Message must be non-empty text/);
+        }
+        const received = nextEvent(socket, 'message');
+        socket.emit('message', 'x'.repeat(1000));
+        const [message] = await received;
+        assert.equal(message.type, 'player');
+        assert.equal(message.sender, 'admin');
+        assert.equal(message.text, 'x'.repeat(1000));
+        const home = nextEvent(socket, 'home');
+        socket.emit('home');
+        await home;
+    });
+
     await t.test('room codes use only allowed characters', async (subtest) => {
         const user = makeUser();
         const [socket] = await connectTabs(subtest, user);
@@ -317,7 +339,7 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
             await saving;
             let extraMiss = false;
             owner.on('miss', () => { extraMiss = true; });
-            const barrier = nextEvent(owner, 'message', (message) => message.Player === 'after winning');
+            const barrier = nextEvent(owner, 'message', (message) => message.sender === 'Player' && message.text === 'after winning');
             owner.emit('attack', 99);
             owner.emit('message', 'after winning');
             await barrier;

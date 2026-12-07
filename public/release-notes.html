@@ -19,6 +19,18 @@
     </header>
 
     <article class="release">
+      <h2>Version 0.4.3</h2>
+      <h3>Account and chat improvements</h3>
+      <ul>
+        <li>Email addresses are now case-insensitive when signing in or creating an account.</li>
+        <li>New passwords must be non-blank, at least 15 characters, and at most 72 UTF-8 bytes. Existing passwords still work.</li>
+        <li>Login and registration attempts are now limited to help protect accounts from abuse.</li>
+        <li>System notifications are clearly distinguished from player messages, even when a player is named admin.</li>
+        <li>Chat messages are limited to 1,000 UTF-16 code units; some characters, such as emoji, count as two.</li>
+      </ul>
+    </article>
+
+    <article class="release">
       <h2>Version 0.4.2</h2>
       <h3>Gameplay and stability fixes</h3>
       <ul>

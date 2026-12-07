@@ -10,6 +10,7 @@ const Game = require('./models/Game');
 const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const { rateLimit } = require('express-rate-limit');
 const { v4: uuidv4 } = require('uuid');
 const cookie = require('cookie');
 const {
@@ -23,7 +24,11 @@ const {
 } = require('./services/finishedReconnectPolicy');
 const { getQuitOutcome } = require('./services/quitOutcome');
 const { getUnhitShipLocations } = require('./services/shipReveal');
-const { timestampMessage, createShipLocationMessage } = require('./services/chatMessages');
+const {
+    MAX_CHAT_LENGTH, timestampMessage, createPlayerMessage, createSystemMessage,
+    isValidChatMessage, createShipLocationMessage
+} = require('./services/chatMessages');
+const { EMAIL_COLLATION, MIN_PASSWORD_LENGTH, MAX_PASSWORD_BYTES, isValidNewPassword } = require('./services/authPolicy');
 const {
     ships,
     getShipPlacement,
@@ -32,6 +37,18 @@ const {
     checkAdjacentCells
 } = require('./services/battleshipRules');
 const app = express();
+if (process.env.TRUST_PROXY) {
+    const trustProxy = process.env.TRUST_PROXY.trim();
+    if (/^\d+$/.test(trustProxy)) {
+        const hops = Number(trustProxy);
+        if (!Number.isSafeInteger(hops)) {
+            throw new Error('TRUST_PROXY hop count must be a safe integer');
+        }
+        app.set('trust proxy', hops);
+    } else {
+        app.set('trust proxy', trustProxy);
+    }
+}
 const server = http.createServer(app);
 const helmet = require("helmet");
 
@@ -459,15 +476,15 @@ const cleanupFinishedRoomIfUnused = async (gameRoom) => {
     return true;
 };
 const hitMessage = (col, row, userName) => {
-    return { [userName]: `hit at row ${row} column ${col}.` }
+    return createPlayerMessage(userName, `hit at row ${row} column ${col}.`);
 }
 
 const destroyMessage = (shipName, userName) => {
-    return { [userName]: `sunk the ${shipName} ship.` }
+    return createPlayerMessage(userName, `sunk the ${shipName} ship.`);
 }
 
 const missMessage = (col, row, userName) => {
-    return { [userName]: `missed at row ${row} column ${col}.` }
+    return createPlayerMessage(userName, `missed at row ${row} column ${col}.`);
 }
 
 function getRandomIndexWithOneValue(computer, roomCode) {
@@ -1212,7 +1229,15 @@ async function calculateWinRate(userId) {
     }
 }
 
-app.post('/api/auth/login', async (req, res) => {
+const authRateLimit = (limit) => rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: 'Too many authentication attempts. Please try again later.' }
+});
+
+app.post('/api/auth/login', authRateLimit(10), async (req, res) => {
     try {
         const { email, password } = req.body || {};
         if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
@@ -1220,7 +1245,7 @@ app.post('/api/auth/login', async (req, res) => {
         }
 
         // Find user by email
-        const user = await User.findOne({ email: email.trim() });
+        const user = await User.findOne({ email: email.trim() }).collation(EMAIL_COLLATION);
         if (!user) {
             return res.status(401).json({ message: 'Invalid email or password' });
         }
@@ -1323,7 +1348,7 @@ app.get('/api/auth/session', async (req, res) => {
     }
 });
 
-app.post('/api/auth/register', async (req, res) => {
+app.post('/api/auth/register', authRateLimit(5), async (req, res) => {
     try {
         const { userName, email, password } = req.body || {};
         if (
@@ -1333,10 +1358,15 @@ app.post('/api/auth/register', async (req, res) => {
         ) {
             return res.status(400).json({ message: 'Username, email, and password are required' });
         }
+        if (!isValidNewPassword(password)) {
+            return res.status(400).json({
+                message: `Password must be non-blank, at least ${MIN_PASSWORD_LENGTH} characters and at most ${MAX_PASSWORD_BYTES} UTF-8 bytes.`
+            });
+        }
 
         const normalizedEmail = email.trim();
         const normalizedUserName = userName.trim();
-        const existingUser = await User.findOne({ email: normalizedEmail });
+        const existingUser = await User.findOne({ email: normalizedEmail }).collation(EMAIL_COLLATION);
         if (existingUser) {
             return res.status(409).json({ message: 'Email already used' });
         }
@@ -1603,7 +1633,7 @@ io.on('connection', async (socket) => {
 
         if (isWaiting) {
             const opponentConnected = Boolean(opponent && opponent.connected);
-            const reconnectMessage = addMessage(currentRoom, { admin: `Player ${player.userName} reconnected` });
+            const reconnectMessage = addMessage(currentRoom, createSystemMessage(`Player ${player.userName} reconnected`));
             if (opponentConnected && opponent.socketId) {
                 io.to(opponent.socketId).emit("message", reconnectMessage);
                 io.to(opponent.socketId).emit("info", `Your opponent ${player.userName} reconnected`);
@@ -1654,7 +1684,7 @@ io.on('connection', async (socket) => {
             return { restored: true };
         }
         const turn = currentRoom.turn === userId;
-        const reconnectMessage = addMessage(currentRoom, { admin: `Player ${player.userName} reconnected` });
+        const reconnectMessage = addMessage(currentRoom, createSystemMessage(`Player ${player.userName} reconnected`));
         if (!currentRoom.isSinglePlayer && opponent.connected && opponent.socketId) {
             io.to(opponent.socketId).emit("message", reconnectMessage);
             io.to(opponent.socketId).emit("info", `Your opponent ${player.userName} reconnected`);
@@ -1708,9 +1738,6 @@ io.on('connection', async (socket) => {
             await User.updateOne({ _id: userId }, { $set: { lastSeen: new Date() } });
         }
     });
-    socket.on("log", (msg) => {
-        console.log(msg)
-    })
     socket.on("restoreLogin", async () => {
         console.log("Restoring user session for socket", socket.id);
         const restoreResult = await restoreCurrentRoom({ claim: false });
@@ -1866,9 +1893,7 @@ io.on('connection', async (socket) => {
                 currentRoom.firstDisconnect = null;
 
                 if (!currentRoom.isSinglePlayer) {
-                    const message = addMessage(currentRoom, {
-                        admin: `Player ${player.userName} quit the game.`
-                    });
+                    const message = addMessage(currentRoom, createSystemMessage(`Player ${player.userName} quit the game.`));
                     if (opponent.socketId && io.sockets.sockets.has(opponent.socketId)) {
                         io.to(opponent.socketId).emit("oquit",
                             `Your opponent ${player.userName} has quit, you have won!`,
@@ -1903,9 +1928,7 @@ io.on('connection', async (socket) => {
                 scheduleFinishedRoomExpiry(currentRoom);
             } else if (!currentRoom.isSinglePlayer && opponent) {
                 if (opponent.socketId && io.sockets.sockets.has(opponent.socketId)) {
-                    const message = addMessage(currentRoom, {
-                        admin: `Player ${player.userName} left the game room.`
-                    });
+                    const message = addMessage(currentRoom, createSystemMessage(`Player ${player.userName} left the game room.`));
                     io.to(opponent.socketId).emit("info", `Your opponent ${player.userName} left`);
                     io.to(opponent.socketId).emit("message", message);
                     opponent.opponent = null;
@@ -2414,7 +2437,11 @@ io.on('connection', async (socket) => {
             socket.emit("alert", "Join a game before sending messages.");
             return;
         }
-        const chatMessage = addMessage(gameRoom, { [gameRoom.players[userId].userName]: message });
+        if (!isValidChatMessage(message)) {
+            socket.emit("alert", `Message must be non-empty text of at most ${MAX_CHAT_LENGTH} characters.`);
+            return;
+        }
+        const chatMessage = addMessage(gameRoom, createPlayerMessage(gameRoom.players[userId].userName, message));
         io.to(gameRoom.roomCode).emit("message", chatMessage)
     });
     socket.on('disconnect', async (reason, details) => {  // now it is using oquit of the opponent on the server side to subtract connected clients
@@ -2456,7 +2483,7 @@ io.on('connection', async (socket) => {
                 if (gameRoom.players[userId].connected == true) {
                     gameRoom.players[userId].connected = false;
                     gameRoom.players[userId].disconnectedAt = Date.now();
-                    addMessage(gameRoom, { "admin": `Player ${gameRoom.players[userId].userName} disconnected` });
+                    addMessage(gameRoom, createSystemMessage(`Player ${gameRoom.players[userId].userName} disconnected`));
                 }
             }
             else if (gameRoom.isSinglePlayer == false && gameRoom.start == false) {
@@ -2475,7 +2502,7 @@ io.on('connection', async (socket) => {
                         gameRoom.players[opponent].opponent = null;
                         const message = `Your opponent ${gameRoom.players[userId].userName} has left`
                         io.to(gameRoom.players[opponent].socketId).emit("info", message)
-                        const chatMessage = addMessage(gameRoom, { "admin": `Player ${gameRoom.players[userId].userName} has left` });
+                        const chatMessage = addMessage(gameRoom, createSystemMessage(`Player ${gameRoom.players[userId].userName} has left`));
                         io.to(gameRoom.players[opponent].socketId).emit("message", chatMessage)
                         delete gameRoom.players[userId]
                     } else {
@@ -2490,7 +2517,7 @@ io.on('connection', async (socket) => {
                     gameRoom.players[userId].disconnectedAt = Date.now();
                     if (opponent && gameRoom.players[opponent].connected &&
                         gameRoom.players[opponent].socketId) {
-                        const message = addMessage(gameRoom, { admin: `Player ${gameRoom.players[userId].userName} disconnected` });
+                        const message = addMessage(gameRoom, createSystemMessage(`Player ${gameRoom.players[userId].userName} disconnected`));
                         io.to(gameRoom.players[opponent].socketId).emit("info", "Your opponent disconnected while the room was waiting.");
                         io.to(gameRoom.players[opponent].socketId).emit("message", message);
                     }
@@ -2500,7 +2527,7 @@ io.on('connection', async (socket) => {
                 if (gameRoom.players[userId].connected == true) {
                     gameRoom.players[userId].connected = false;
                     gameRoom.players[userId].disconnectedAt = Date.now();
-                    const chatMessage = addMessage(gameRoom, { "admin": `Player ${gameRoom.players[userId].userName} disconnected` });
+                    const chatMessage = addMessage(gameRoom, createSystemMessage(`Player ${gameRoom.players[userId].userName} disconnected`));
                     if (gameRoom.players[opponent].connected == true) {
                         const message = `Your opponent, ${gameRoom.players[userId].userName}, has been disconnected. You can wait up to five minutes for them to return, or you can quit now and claim the win.`;
                         io.to(gameRoom.players[opponent].socketId).emit("info", message)
@@ -2631,9 +2658,7 @@ io.on('connection', async (socket) => {
                         "info",
                         `Your opponent ${opponentPlayer.userName} left`
                     );
-                    const message = addMessage(gameRoom, {
-                        admin: `Player ${leavingPlayer.userName} left the game room.`
-                    });
+                    const message = addMessage(gameRoom, createSystemMessage(`Player ${leavingPlayer.userName} left the game room.`));
                     io.to(opponentPlayer.socketId).emit("message", message);
                 } else {
                     deleteGameRoom(roomCode);
@@ -2650,9 +2675,7 @@ io.on('connection', async (socket) => {
                 if (wasFinished && opponentPlayer && opponentPlayer.connected &&
                     opponentPlayer.socketId && io.sockets.sockets.has(opponentPlayer.socketId)) {
                     io.to(opponentPlayer.socketId).emit("info", `Your opponent ${opponentPlayer.userName} left`);
-                    const message = addMessage(gameRoom, {
-                        admin: `Player ${leavingPlayer.userName} left the game.`
-                    });
+                    const message = addMessage(gameRoom, createSystemMessage(`Player ${leavingPlayer.userName} left the game.`));
                     io.to(opponentPlayer.socketId).emit("message", message);
                 }
                 leavingPlayer.connected = false;
@@ -2737,6 +2760,17 @@ async function startServer() {
 
     await mongoose.connect(uri, mongooseOptions);
     console.log('MongoDB connected');
+    try {
+        await User.collection.createIndex(
+            { email: 1 },
+            { name: 'email_case_insensitive_unique', unique: true, collation: EMAIL_COLLATION }
+        );
+    } catch (error) {
+        if (error.code === 11000) {
+            throw new Error('Cannot start: existing accounts have case-insensitive duplicate emails. Resolve the conflicts before starting the server.', { cause: error });
+        }
+        throw error;
+    }
     await logoutAllPlayers();
     startBackgroundTasks();
     server.listen(PORT, () => {
@@ -2786,4 +2820,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { server, io };
+module.exports = { app, server, io };

@@ -26,9 +26,7 @@ const Chat = ({ messages, input, sendMessage, handleInputChange, multiPlayer, us
       <div className="chat-header">Chat</div>
       <div className="chat-messages" ref={chatMessagesRef}>
         {messages.map((msg, index) => {
-          const key = Object.keys(msg).find((field) => field !== 'sentAt');
-          const value = msg[key];
-          const owner = key === 'admin' ? 'admin' : msg[userName] != null ? 'player' : 'opponent';
+          const owner = msg.type === 'system' ? 'admin' : msg.sender === userName ? 'player' : 'opponent';
           const sentAt = msg.sentAt && new Date(msg.sentAt);
           const formattedTime = sentAt && !Number.isNaN(sentAt.getTime())
             ? timeFormatter.format(sentAt)
@@ -36,8 +34,8 @@ const Chat = ({ messages, input, sendMessage, handleInputChange, multiPlayer, us
 
           return (
             <div key={index} className={`chat-message chat-message-${owner}`}>
-              <strong>{key === 'admin' ? 'Admin' : key}:</strong>{' '}
-              <span className="chat-message-content">{value}</span>
+              <strong>{msg.type === 'system' ? 'System' : `Player (${msg.sender})`}:</strong>{' '}
+              <span className="chat-message-content">{msg.text}</span>
               {formattedTime && (
                 <time className="chat-message-time" dateTime={msg.sentAt}>
                   {formattedTime}
@@ -59,6 +57,7 @@ const Chat = ({ messages, input, sendMessage, handleInputChange, multiPlayer, us
               }
             }}
             placeholder="Type here"
+            maxLength={1000}
             className="chat-input"
           />
           <button onClick={() => sendMessage('message')} className="chat-button">Send</button>

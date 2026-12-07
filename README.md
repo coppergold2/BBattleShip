@@ -18,6 +18,29 @@ REACT_APP_API_URL=http://localhost:3001
 
 For local development, the React development server proxies API and Socket.IO requests to `http://localhost:3001`; the `REACT_APP_API_URL` value can therefore be omitted. For a separately hosted frontend, set `REACT_APP_API_URL` and `REACT_APP_SOCKET_URL` to the backend's public origin and configure `CLIENT_ORIGIN` (or comma-separated `CLIENT_ORIGINS`) on the backend to the frontend origin(s). These `REACT_APP_*` variables are public build-time URLs and must not contain secrets.
 
+Login and registration compare email addresses case-insensitively. On startup the server creates a unique case-insensitive email index; if existing accounts differ only by email case, startup fails instead of selecting an arbitrary account. Before deployment, back up the database and identify conflicts in `mongosh` with:
+
+```js
+db.users.aggregate([
+  { $group: { _id: "$email", count: { $sum: 1 }, ids: { $push: "$_id" } } },
+  { $match: { count: { $gt: 1 } } }
+], { collation: { locale: "en", strength: 2 } })
+```
+
+Resolve each conflict manually, preserving the correct account and associated game history, before starting the updated server. Do not automatically merge accounts.
+
+New passwords must be non-blank, at least 15 Unicode characters and no more than 72 UTF-8 bytes (bcrypt's input limit); existing passwords remain valid. Login and registration are limited per client IPv4 address or IPv6 /56 subnet to 10 and 5 attempts respectively per 15 minutes. Limits are held in process memory and reset on restart; multi-instance deployments need a shared rate-limit store and an edge-level limit.
+
+### Reverse proxy configuration
+
+Without `TRUST_PROXY`, the app uses the connecting address, so clients behind a reverse proxy may share a rate limit. `TRUST_PROXY` accepts either an integer hop count (for example `1`, or `0` to disable proxy trust) or trusted proxy IP addresses/subnets in [Express's trust-proxy format](https://expressjs.com/en/guide/behind-proxies/), such as `loopback`. It does not accept `true`.
+
+On Render, a hop count of `1` may be appropriate if all requests reach the service through exactly one trusted proxy that supplies the correct client address in `X-Forwarded-For`. Verify this for your deployment before using it: requests that reach the app by a shorter path, including private-network connections from other services, must not allow an untrusted client to supply a spoofed forwarded address. Extra proxies or different paths can also cause the wrong address to be selected. If these conditions cannot be guaranteed, use verified trusted proxy addresses/subnets instead, or leave proxy trust disabled until the infrastructure is secured.
+
+To configure a verified setting on Render, open the backend web service's **Environment** page, add `TRUST_PROXY`, and choose **Save and deploy**. Test in staging: confirm that separate networks have separate login limits, and that adding or changing a client-supplied `X-Forwarded-For` value does not bypass a limit. Testing alone does not establish that all network paths are safe. Deploying restarts the server and interrupts games held in memory.
+
+Chat messages are limited to 1,000 UTF-16 code units. System notifications are explicitly tagged by the server, independently of player usernames.
+
 Linux user run this to start mongoDB
 sudo service mongod start
 

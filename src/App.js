@@ -222,7 +222,6 @@ const App = () => {
     heartbeatInterval.current = null;
     setConnectionStatus('connecting');
     if (socket.current) {
-      socket.current.emit("log", "called disconnect on connectSocket first if Statement")
       socket.current.off();
       socket.current.disconnect();
       socket.current = null;
@@ -910,7 +909,6 @@ const App = () => {
       clearInterval(heartbeatInterval.current);
       heartbeatInterval.current = null;
       if (socket.current) {
-        socket.current.emit("log", "called disconnect on useEffect cleanup");
         socket.current.disconnect();
         socket.current = null;
       }
@@ -1190,7 +1188,6 @@ const App = () => {
 
     // 2. Disconnect socket if exists
     if (socket.current) {
-      socket.current.emit("log", "called disconnect on logoutTasks function")
       socket.current.disconnect();
       socket.current = null;
     }

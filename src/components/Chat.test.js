@@ -2,9 +2,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import Chat from './Chat';
 
 const messages = [
-  { Player: 'Ready to play?', sentAt: '2026-11-27T03:08:09.000Z' },
-  { Opponent: 'Good luck!', sentAt: '2026-11-27T03:09:10.000Z' },
-  { admin: 'Player Opponent reconnected', sentAt: '2026-11-27T03:10:11.000Z' },
+  { type: 'player', sender: 'Player', text: 'Ready to play?', sentAt: '2026-11-27T03:08:09.000Z' },
+  { type: 'player', sender: 'admin', text: 'Good luck!', sentAt: '2026-11-27T03:09:10.000Z' },
+  { type: 'system', text: 'Player Opponent reconnected', sentAt: '2026-11-27T03:10:11.000Z' },
 ];
 
 test('labels player, opponent, and admin messages distinctly and shows 24-hour timestamps', () => {
@@ -19,9 +19,9 @@ test('labels player, opponent, and admin messages distinctly and shows 24-hour t
     />
   );
 
-  expect(container.querySelector('.chat-message-player')).toHaveTextContent('Player: Ready to play?');
-  expect(container.querySelector('.chat-message-opponent')).toHaveTextContent('Opponent: Good luck!');
-  expect(container.querySelector('.chat-message-admin')).toHaveTextContent('Admin: Player Opponent reconnected');
+  expect(container.querySelector('.chat-message-player')).toHaveTextContent('Player (Player): Ready to play?');
+  expect(container.querySelector('.chat-message-opponent')).toHaveTextContent('Player (admin): Good luck!');
+  expect(container.querySelector('.chat-message-admin')).toHaveTextContent('System: Player Opponent reconnected');
   expect(container.querySelectorAll('time')).toHaveLength(3);
   expect(container.querySelector('time')).toHaveTextContent(/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/);
   expect(container.querySelector('time')).not.toHaveTextContent(/AM|PM/i);
@@ -64,4 +64,9 @@ test('hides the message composer outside multiplayer games', () => {
 
   expect(screen.queryByPlaceholderText('Type here')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+});
+
+test('limits the composer to the server message length', () => {
+  render(<Chat messages={[]} input="" multiPlayer userName="Player" sendMessage={jest.fn()} handleInputChange={jest.fn()} />);
+  expect(screen.getByPlaceholderText('Type here')).toHaveAttribute('maxLength', '1000');
 });

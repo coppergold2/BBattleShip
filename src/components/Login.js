@@ -25,6 +25,7 @@ const Login = ({ handleFormChange, handleLogin, handleRegister, handleNewUserCli
         <p className="auth-note">
           <strong>NOTE:</strong> Feel free to use any fake email to register, or log in if you already have an account.
         </p>
+        {register && <p className="auth-note">Use a non-blank password of at least 15 characters and at most 72 UTF-8 bytes.</p>}
 
         {authError && (
           <div className="auth-error" role="alert" aria-live="polite">
