@@ -59,7 +59,7 @@ For keyboard play, use Tab to reach a ship option or board. On a board, use the 
 - `src/` contains the Create React App entry point, app-level styles, tests, and API/socket clients.
 - `src/components/` contains reusable game and account UI components.
 - `server/index.js` is the Express and Socket.IO backend entry point.
-- `server/routes/` contains HTTP routes; `server/models/` contains the Mongoose models; `server/services/` contains backend helpers, including game statistics.
+- `server/routes/` contains HTTP routes; `server/models/` contains the Mongoose models; `server/services/` contains game-session, room-lifecycle, statistics, and other backend helpers.
 - `public/` contains static frontend files; `docs/` contains project notes and reference screenshots.
 
 The app version shown in the footer comes from the root `package.json` and links to the release history. Use semantic versioning for releases and update the version with `npm version patch`, `npm version minor`, or `npm version major`; npm keeps `package-lock.json` in sync. Add player-facing notes for each release to the top of `public/release-notes.html` without removing previous entries. The published history starts with version 0.4.0.

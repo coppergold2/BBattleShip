@@ -223,6 +223,33 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await home;
     });
 
+    await t.test('creating a room retries a code collision without replacing the existing room', async (subtest) => {
+        const firstUser = makeUser();
+        const secondUser = makeUser();
+        const [first] = await connectTabs(subtest, firstUser);
+        const [second] = await connectTabs(subtest, secondUser);
+        const values = [...Array(12).fill(0), ...Array(6).fill(0.1)];
+        const random = subtest.mock.method(Math, 'random', () => {
+            assert.ok(values.length > 0, 'unexpected random call during room creation');
+            return values.shift();
+        });
+        try {
+            await startGame(first, 'singleplayer');
+            await startGame(second, 'singleplayer');
+        } finally {
+            random.mock.restore();
+        }
+        assert.equal(values.length, 0);
+        assert.notEqual(firstUser.currGameRoom, secondUser.currGameRoom);
+        for (const socket of [first, second]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+        assert.equal(firstUser.currGameRoom, null);
+        assert.equal(secondUser.currGameRoom, null);
+    });
+
     await t.test('validates attacks and enforces multiplayer turns while retaining turns on hits', async (subtest) => {
         const firstUser = makeUser();
         const secondUser = makeUser();

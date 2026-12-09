@@ -9,17 +9,14 @@ const User = require('./models/User');
 const Game = require('./models/Game');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
-const { v4: uuidv4 } = require('uuid');
 const cookie = require('cookie');
 const {
     getReconnectExpiryAt,
     selectExpiredPlayer
 } = require('./services/reconnectExpiryPolicy');
-const {
-    isFinishedPlayerReconnectable,
-    getExpiredFinishedPlayers,
-    getReconnectableFinishedPlayers
-} = require('./services/finishedReconnectPolicy');
+const { isFinishedPlayerReconnectable } = require('./services/finishedReconnectPolicy');
+const { createGameSession, Player, Computer } = require('./services/gameSession');
+const createRoomLifecycle = require('./services/roomLifecycle');
 const { getQuitOutcome } = require('./services/quitOutcome');
 const { getUnhitShipLocations } = require('./services/shipReveal');
 const {
@@ -146,274 +143,22 @@ async function logoutAllPlayers() {
     console.log('All players have been logged out.');
 }
 
-function generateRoomCode(length = 6) {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/1/0
-    let code = '';
-    for (let i = 0; i < length; i++) {
-        code += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return code;
-}
-
-function createGameSession({ isSinglePlayer = false, playerId, socketId, userName }) {
-    let roomCode;
-    do {
-        roomCode = generateRoomCode();
-    } while (gameRooms[roomCode]); // avoid collision
-
-    const gameId = uuidv4();
-
-    gameRooms[roomCode] = {
-        gameId,
-        roomCode,
-        players: {
-            [playerId]: new Player(playerId, userName, socketId),
-        },
-        isSinglePlayer,
-        status: 'waiting',
-        start: false,
-        turn: playerId,
-        messages: [
-
-        ],
-        createdAt: Date.now(),
-    };
-
-    return { roomCode, gameId };
-}
-
-class Player {
-    constructor(id, userName, socketId) {
-        this.id = id;
-        this.userName = userName;
-        this.socketId = socketId
-        this.board = Array(100).fill(0); // Initialize empty board (0 - nothing, 1 - ship, 2 - hit, 3 - miss, 4 - destroy)
-        this.isFlipped = false;
-        this.numPlaceShip = 0;
-        this.shipLoc = { 'destroyer': [], 'submarine': [], 'cruiser': [], 'battleship': [], 'carrier': [] }
-        this.numDestroyShip = 0;
-        this.numHits = 0;
-        this.numMisses = 0;
-        //this.start = false;
-        //this.messages = [];
-        this.allHitLocations = [];
-        this.activeShip = null;
-        //this.mode = "";
-        this.opponent = null;
-        //this.gameStartTime = null;
-        this.connected = true;
-        this.disconnectedAt = null;
-        this.disconnecting = false;
-
-    }
-    reset() {
-        this.board = Array(100).fill(0); // Initialize empty board
-        this.isFlipped = false;
-        this.numPlaceShip = 0;
-        this.shipLoc = { 'destroyer': [], 'submarine': [], 'cruiser': [], 'battleship': [], 'carrier': [] }
-        this.numDestroyShip = 0;
-        this.numHits = 0;
-        this.numMisses = 0;
-        this.start = false;
-        this.messages = [];
-        this.allHitLocations = [];
-        this.activeShip = null;
-        this.opponent = null;
-        this.gameStartTime = null;
-    }
-}
-
-class Computer {
-    constructor(id) {
-        this.id = id;
-        this.board = Array(100).fill(0);
-        this.shipLoc = { 'destroyer': [], 'submarine': [], 'cruiser': [], 'battleship': [], 'carrier': [] }
-        this.numDestroyShip = 0;
-        this.numHits = 0;
-        this.numMisses = 0;
-        this.possHitLocations = new Set(Array.from({ length: 100 }, (_, i) => i)); // changing the datastructre from array to set.
-        this.maxPossHitLocations = new Set(Array.from({ length: 100 }, (_, i) => i));
-        this.hitLocs = [];
-        this.firstTimeHitNewShip = false;
-        this.possHitDirections = [-1, -1, -1, -1] // north, west, south, east
-        this.curHitDirection = null; // contain the direction of hit 0,1,2,3 representing north, west, south, east
-        this.opponentShipRemain = { 'destroyer': 1, 'submarine': 1, 'cruiser': 1, 'battleship': 1, 'carrier': 1, 'minSizeShip': 2, 'maxSizeShip': 5 }
-        this.userName = "AI"
-    }
-}
-
 const players = {};
 const gameRooms = {}; // roomCode => game session
 const reconnectExpiryTimers = new Map();
-const clearReconnectExpiryTimer = (roomCode) => {
-    const timer = reconnectExpiryTimers.get(roomCode);
-    if (timer) {
-        clearTimeout(timer);
-        reconnectExpiryTimers.delete(roomCode);
-    }
-};
-const deleteGameRoom = (roomCode) => {
-    clearReconnectExpiryTimer(roomCode);
-    delete gameRooms[roomCode];
-};
-const notifyReconnectDismissed = (userIds, roomCode) => {
-    const userIdSet = new Set(userIds.map(String));
-    for (const candidate of io.sockets.sockets.values()) {
-        if (userIdSet.has(String(candidate.userId))) {
-            candidate.emit("reconnectDismissed", { roomCode });
-        }
-    }
-};
-const notifyFinishedGameAvailable = (gameRoom) => {
-    const now = Date.now();
-    const reconnectablePlayers = getReconnectableFinishedPlayers(
-        gameRoom,
-        now,
-        RECONNECT_GRACE_PERIOD_MS
-    );
-    for (const [userId, player] of reconnectablePlayers) {
-        if (!(player instanceof Player)) {
-            continue;
-        }
-
-        const ownerSocket = player.connected && player.socketId
-            ? io.sockets.sockets.get(player.socketId)
-            : null;
-        const isReconnectable = !player.connected &&
-            isFinishedPlayerReconnectable(player, now, RECONNECT_GRACE_PERIOD_MS);
-        if (!ownerSocket && !isReconnectable) {
-            notifyReconnectDismissed([userId], gameRoom.roomCode);
-            continue;
-        }
-
-        for (const candidate of io.sockets.sockets.values()) {
-            if (String(candidate.userId) !== String(userId) ||
-                (ownerSocket && candidate.id === ownerSocket.id)) {
-                continue;
-            }
-            candidate.emit("reconnectAvailable", {
-                activeElsewhere: Boolean(ownerSocket),
-                roomCode: gameRoom.roomCode,
-                finished: true
-            });
-        }
-    }
-};
-const scheduleFinishedRoomExpiry = (gameRoom) => {
-    clearReconnectExpiryTimer(gameRoom.roomCode);
-    if (gameRooms[gameRoom.roomCode] !== gameRoom ||
-        gameRoom.start ||
-        gameRoom.status !== 'finished' ||
-        gameRoom.reconnectDisabled) {
-        return;
-    }
-
-    const disconnectedPlayers = Object.entries(gameRoom.players).filter(([, player]) =>
-        player instanceof Player &&
-        !player.connected &&
-        !player.reconnectDisabled &&
-        !player.reconnectExpired &&
-        Number.isFinite(player.disconnectedAt)
-    );
-    if (disconnectedPlayers.length === 0) {
-        return;
-    }
-
-    const expiryAt = Math.min(...disconnectedPlayers.map(([, player]) =>
-        player.disconnectedAt + RECONNECT_GRACE_PERIOD_MS
-    ));
-    const timer = setTimeout(async () => {
-        if (reconnectExpiryTimers.get(gameRoom.roomCode) !== timer) {
-            return;
-        }
-        reconnectExpiryTimers.delete(gameRoom.roomCode);
-        if (gameRooms[gameRoom.roomCode] !== gameRoom ||
-            gameRoom.start ||
-            gameRoom.status !== 'finished' ||
-            gameRoom.reconnectDisabled) {
-            return;
-        }
-
-        const expiredPlayers = getExpiredFinishedPlayers(
-            Object.entries(gameRoom.players),
-            Date.now(),
-            RECONNECT_GRACE_PERIOD_MS
-        );
-        for (const [userId, player] of expiredPlayers) {
-            player.reconnectExpired = true;
-            try {
-                await User.updateOne(
-                    { _id: userId, currGameRoom: gameRoom.roomCode },
-                    { $set: { currGameRoom: null } }
-                );
-            } catch (error) {
-                console.error(`Error clearing expired finished-game session for ${userId}:`, error);
-            }
-            notifyReconnectDismissed([userId], gameRoom.roomCode);
-        }
-
-        const humanPlayers = Object.values(gameRoom.players).filter((player) =>
-            player instanceof Player
-        );
-        const hasConnectedPlayer = humanPlayers.some((player) => player.connected);
-        const hasReconnectableDisconnectedPlayer = humanPlayers.some((player) =>
-            !player.connected &&
-            isFinishedPlayerReconnectable(player, Date.now(), RECONNECT_GRACE_PERIOD_MS)
-        );
-        if (!hasConnectedPlayer && !hasReconnectableDisconnectedPlayer) {
-            for (const [userId] of Object.entries(gameRoom.players)) {
-                if (gameRoom.players[userId] instanceof Player) {
-                    try {
-                        await User.updateOne(
-                            { _id: userId, currGameRoom: gameRoom.roomCode },
-                            { $set: { currGameRoom: null } }
-                        );
-                    } catch (error) {
-                        console.error(`Error clearing finished-game session for ${userId}:`, error);
-                    }
-                }
-            }
-            deleteGameRoom(gameRoom.roomCode);
-            return;
-        }
-
-        scheduleFinishedRoomExpiry(gameRoom);
-    }, Math.max(0, expiryAt - Date.now()));
-    reconnectExpiryTimers.set(gameRoom.roomCode, timer);
-};
-const cleanupFinishedRoomIfUnused = async (gameRoom) => {
-    if (gameRoom.start || gameRoom.status !== 'finished' ||
-        gameRooms[gameRoom.roomCode] !== gameRoom) {
-        return false;
-    }
-
-    const now = Date.now();
-    const hasReconnectablePlayer = Object.values(gameRoom.players).some((player) =>
-        player instanceof Player &&
-        (player.connected ||
-            (!gameRoom.reconnectDisabled &&
-                isFinishedPlayerReconnectable(player, now, RECONNECT_GRACE_PERIOD_MS)))
-    );
-    if (hasReconnectablePlayer) {
-        return false;
-    }
-
-    clearReconnectExpiryTimer(gameRoom.roomCode);
-    for (const [userId, player] of Object.entries(gameRoom.players)) {
-        if (player instanceof Player) {
-            try {
-                await User.updateOne(
-                    { _id: userId, currGameRoom: gameRoom.roomCode },
-                    { $set: { currGameRoom: null } }
-                );
-            } catch (error) {
-                console.error(`Error clearing unused finished-game session for ${userId}:`, error);
-            }
-        }
-    }
-    deleteGameRoom(gameRoom.roomCode);
-    return true;
-};
+const {
+    clearReconnectExpiryTimer,
+    deleteGameRoom,
+    notifyReconnectDismissed,
+    notifyFinishedGameAvailable,
+    scheduleFinishedRoomExpiry,
+    cleanupFinishedRoomIfUnused
+} = createRoomLifecycle({
+    gameRooms,
+    reconnectExpiryTimers,
+    io,
+    reconnectGracePeriodMs: RECONNECT_GRACE_PERIOD_MS
+});
 const hitMessage = (col, row, userName) => {
     return createPlayerMessage(userName, `hit at row ${row} column ${col}.`);
 }
@@ -1752,7 +1497,7 @@ io.on('connection', async (socket) => {
             }
 
             if (mode === 'singleplayer') {
-                const { roomCode } = createGameSession({
+                const { roomCode } = createGameSession(gameRooms, {
                     isSinglePlayer: true,
                     playerId: userId,
                     socketId: socket.id,
@@ -1770,7 +1515,7 @@ io.on('connection', async (socket) => {
 
             let { roomCode } = findOpenRoom() || {};
             if (!roomCode) {
-                ({ roomCode } = createGameSession({
+                ({ roomCode } = createGameSession(gameRooms, {
                     isSinglePlayer: false,
                     playerId: userId,
                     socketId: socket.id,
