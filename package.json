@@ -28,7 +28,7 @@
     "build": "react-scripts build",
     "lint": "eslint src --max-warnings 0 && eslint server --max-warnings 63",
     "test": "react-scripts test",
-    "test:server": "node --test server/auth.test.js server/proxy.test.js server/reconnectNotifications.test.js server/services/reconnectExpiryPolicy.test.js server/services/finishedReconnectPolicy.test.js server/services/roomLifecycle.test.js server/services/battleshipRules.test.js server/services/shipReveal.test.js server/services/chatMessages.test.js server/services/quitOutcome.test.js",
+    "test:server": "node --test server/auth.test.js server/proxy.test.js server/reconnectNotifications.test.js server/services/reconnectExpiryPolicy.test.js server/services/finishedReconnectPolicy.test.js server/services/roomLifecycle.test.js server/services/gameResult.test.js server/services/battleshipRules.test.js server/services/shipReveal.test.js server/services/chatMessages.test.js server/services/quitOutcome.test.js",
     "eject": "react-scripts eject"
   },
   "eslintConfig": {

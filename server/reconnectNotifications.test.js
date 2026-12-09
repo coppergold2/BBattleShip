@@ -29,7 +29,8 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
     process.env.JWT_SECRET = 'test-secret';
     const users = new Map();
     mock.method(User, 'findById', async (id) => users.get(String(id)));
-    mock.method(User, 'findByIdAndUpdate', async (id) => users.get(String(id)));
+    let updateGameHistory = async (id) => users.get(String(id));
+    mock.method(User, 'findByIdAndUpdate', async (...args) => updateGameHistory(...args));
     mock.method(User, 'updateOne', async () => ({}));
     let saveGame = async (game) => game;
     mock.method(Game.prototype, 'save', async function () { return saveGame(this); });
@@ -278,9 +279,11 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         assert.deepEqual((await firstHit).slice(0, 2), [0, 1]);
         const secondHit = nextEvent(first, 'hit');
         const destroyed = nextEvent(first, 'destroy');
+        const hitMessage = nextEvent(first, 'message', (message) => message.text === 'hit at row 1 column 2.');
         first.emit('attack', 1);
         assert.deepEqual((await secondHit).slice(0, 2), [1, 2]);
         assert.equal((await destroyed)[0][0], 'destroyer');
+        assert.equal((await hitMessage)[0].sender, 'Player');
         const miss = nextEvent(first, 'miss');
         first.emit('attack', 99);
         assert.deepEqual((await miss).slice(0, 2), [99, 1]);
@@ -421,6 +424,38 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
             const home = nextEvent(owner, 'home');
             owner.emit('home');
             await home;
+        }
+    });
+
+    await t.test('retries a failed game-history update without saving another game', async (subtest) => {
+        const user = makeUser();
+        const [owner] = await connectTabs(subtest, user);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner);
+        let saves = 0;
+        let updates = 0;
+        saveGame = async (game) => {
+            saves++;
+            return game;
+        };
+        updateGameHistory = async (id) => {
+            updates++;
+            if (updates === 1) throw new Error('test history update failure');
+            return users.get(String(id));
+        };
+        subtest.mock.method(console, 'error', () => {});
+        try {
+            const failed = nextEvent(owner, 'homeError');
+            owner.emit('home');
+            assert.equal((await failed)[0], 'Could not return Home. Please try again.');
+            const home = nextEvent(owner, 'home');
+            owner.emit('home');
+            await home;
+            assert.equal(saves, 1);
+            assert.equal(updates, 2);
+        } finally {
+            saveGame = async (game) => game;
+            updateGameHistory = async (id) => users.get(String(id));
         }
     });
 
