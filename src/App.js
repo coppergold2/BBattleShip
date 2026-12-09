@@ -1507,7 +1507,7 @@ const App = () => {
       )}
       {isLoggedIn ? (
         <>
-          <h2 className="info-container">Info: {info}</h2>
+          <h2 className="info-container" aria-live="polite" aria-atomic="true">Info: {info}</h2>
           {(!singlePlayer && !multiPlayer) ?
             <Home handleLogout={handleLogout} handleSinglePlayerClick={handleSinglePlayerClick} handleMultiPlayerClick={handleMultiPlayerClick} homeStats={homeStats} /> :
             (singlePlayer && !multiPlayer) || (!singlePlayer && multiPlayer) ?

@@ -9,12 +9,20 @@ function ShipOptions({ isFlipped, activeShip, placedShips, handleShipOptionClick
   }
 
   return (
-    <div className={`ship-options ${isFlipped ? 'flipped' : ''}`}>
-      {!placedShips.includes('carrier') && (<div className={`ship-option carrier ${activeShip === 'carrier' ? 'selected' :''} ${isFlipped ? 'flipped' : ''}`} data-length={5} onClick={() => handleShipOptionClick('carrier')}></div>)}
-      {!placedShips.includes('battleship') && (<div className={`ship-option battleship ${activeShip === 'battleship' ? 'selected' :''} ${isFlipped ? 'flipped' : ''}`} data-length={4} onClick={() => handleShipOptionClick('battleship')}></div>)}
-      {!placedShips.includes('cruiser') && (<div className={`ship-option cruiser ${activeShip === 'cruiser' ? 'selected' :''} ${isFlipped ? 'flipped' : ''}`} data-length={3} onClick={() => handleShipOptionClick('cruiser')}></div>)}
-      {!placedShips.includes('submarine') && (<div className={`ship-option submarine ${activeShip === 'submarine' ? 'selected' :''} ${isFlipped ? 'flipped' : ''}`} data-length={3} onClick={() => handleShipOptionClick('submarine')}></div>)}
-      {!placedShips.includes('destroyer') && (<div className={`ship-option destroyer ${activeShip === 'destroyer' ? 'selected' :''} ${isFlipped ? 'flipped' : ''}`} data-length={2} onClick={() => handleShipOptionClick('destroyer')}></div>)}
+    <div className={`ship-options ${isFlipped ? 'flipped' : ''}`} role="group" aria-label="Select a ship">
+      {Object.entries({ carrier: 5, battleship: 4, cruiser: 3, submarine: 3, destroyer: 2 })
+        .filter(([shipName]) => !placedShips.includes(shipName))
+        .map(([shipName, length]) => (
+          <button
+            key={shipName}
+            type="button"
+            className={`ship-option ${shipName} ${activeShip === shipName ? 'selected' : ''} ${isFlipped ? 'flipped' : ''}`}
+            data-length={length}
+            aria-label={`${shipName}, ${length} cells`}
+            aria-pressed={activeShip === shipName}
+            onClick={() => handleShipOptionClick(shipName)}
+          />
+        ))}
     </div>
   );
 };

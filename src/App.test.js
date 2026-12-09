@@ -66,6 +66,43 @@ test('checks the API session and shows the login form when signed out', async ()
   expect(api.get).toHaveBeenCalledWith('/api/auth/session');
 });
 
+test('keyboard placement previews and blocks invalid positions before sending a valid placement', async () => {
+  const user = userEvent.setup();
+  const socketInstance = {
+    on: jest.fn().mockReturnThis(),
+    emit: jest.fn(),
+    off: jest.fn(),
+    disconnect: jest.fn(),
+  };
+  createSocket.mockReturnValue(socketInstance);
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('selectShip')('destroyer');
+  });
+  const firstCell = screen.getByRole('gridcell', { name: 'Row 1, column 1, empty, place destroyer' });
+  act(() => firstCell.focus());
+  await user.keyboard('{End}');
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 10, empty, place destroyer' }))
+    .toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('status')).toHaveTextContent('This ship cannot be placed here.');
+  await user.keyboard('{Enter}');
+  expect(socketInstance.emit).not.toHaveBeenCalledWith('shipPlacement', 9);
+  await user.keyboard('{ArrowLeft}{Enter}');
+  expect(socketInstance.emit).toHaveBeenCalledWith('shipPlacement', 8);
+});
+
 test('sends login credentials to the auth API and opens a socket after success', async () => {
   api.post.mockResolvedValue({
     data: {

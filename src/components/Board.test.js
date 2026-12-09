@@ -1,6 +1,7 @@
 /* Board cells have no semantic selectors; tests exercise individual rendered cells. */
 /* eslint-disable testing-library/no-container, testing-library/no-node-access */
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import Board from './Board';
 
 const firePointerClick = (element, pointerType) => {
@@ -328,4 +329,91 @@ test('ignores touch-emulated hover during the AI turn so the first tap after it 
   fireEvent.mouseEnter(targetCell);
 
   expect(handleCellHover).not.toHaveBeenCalled();
+});
+
+test('touch focus does not preview an opponent cell before a tap', () => {
+  const handleCellHover = jest.fn();
+  render(
+    <Board className="opponent-board" turn={true} obCellClass={emptyCells()}
+      stats={{ numHits: 0, numMisses: 0, onumHits: 0, onumMisses: 0 }}
+      handleCellClick={jest.fn()} handleCellHoverOut={jest.fn()} handleCellHover={handleCellHover} />
+  );
+  const target = screen.getByRole('gridcell', { name: 'Row 1, column 1, not attacked, attack' });
+  const pointerDown = createEvent.pointerDown(target);
+  Object.defineProperty(pointerDown, 'pointerType', { value: 'touch' });
+  fireEvent(target, pointerDown);
+  jest.spyOn(target, 'matches').mockReturnValue(false);
+  fireEvent.focus(target);
+  expect(handleCellHover).not.toHaveBeenCalled();
+  firePointerClick(target, 'touch');
+  expect(handleCellHover).toHaveBeenCalledWith(0);
+  expect(target).toHaveClass('attack-draft');
+});
+
+test('navigates and places or repositions ships with the keyboard', async () => {
+  const user = userEvent.setup();
+  const cells = emptyCells();
+  cells[11].shipName = 'destroyer';
+  const handleShipHover = jest.fn();
+  const handleShipPlacement = jest.fn();
+  const handleShipReplacement = jest.fn();
+  render(
+    <Board className="player-board" turn={null} pbCellClass={cells} activeShip="carrier"
+      shipLocHover={new Set([0])} shipPlacementValid={true}
+      handleShipHover={handleShipHover} handleShipHoverOut={jest.fn()}
+      handleShipPlacement={handleShipPlacement} handleShipReplacement={handleShipReplacement} />
+  );
+
+  const grid = screen.getByRole('grid', { name: 'Your board' });
+  expect(grid).toHaveAccessibleDescription(/arrow keys/i);
+  const first = screen.getByRole('gridcell', { name: /Row 1, column 1, empty, place carrier/i });
+  await user.tab();
+  expect(first).toHaveFocus();
+  expect(handleShipHover).toHaveBeenCalledWith(0);
+  await user.keyboard('{Enter}');
+  expect(handleShipPlacement).toHaveBeenCalledWith(0);
+  await user.keyboard('{ArrowRight}{ArrowDown}');
+  const placed = screen.getByRole('gridcell', { name: /Row 2, column 2, destroyer ship/i });
+  expect(placed).toHaveFocus();
+  await user.keyboard(' ');
+  expect(handleShipReplacement).toHaveBeenCalledWith('destroyer', 11);
+  await user.keyboard('{End}{ArrowRight}');
+  expect(screen.getByRole('gridcell', { name: /Row 2, column 10/i })).toHaveFocus();
+  await user.keyboard('{Home}{ArrowLeft}');
+  expect(screen.getByRole('gridcell', { name: /Row 2, column 1,/i })).toHaveFocus();
+});
+
+test('announces cell results and only attacks available cells on the player turn', async () => {
+  const user = userEvent.setup();
+  const cells = emptyCells();
+  cells[1].hit = true;
+  cells[1].shipName = 'destroyer';
+  cells[2].miss = true;
+  const handleCellClick = jest.fn();
+  const props = {
+    className: 'opponent-board',
+    turn: true,
+    obCellClass: cells,
+    stats: { numHits: 1, numMisses: 1, onumHits: 0, onumMisses: 0 },
+    handleCellClick,
+    handleCellHover: jest.fn(),
+    handleCellHoverOut: jest.fn(),
+  };
+  const { rerender } = render(<Board {...props} />);
+  await user.tab();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, not attacked, attack' })).toHaveFocus();
+  await user.keyboard(' ');
+  expect(handleCellClick).toHaveBeenCalledWith(0);
+  await user.keyboard('{ArrowRight}');
+  const hit = screen.getByRole('gridcell', { name: 'Row 1, column 2, hit, destroyer sunk' });
+  expect(hit).toHaveFocus();
+  expect(hit).toHaveAttribute('aria-disabled', 'true');
+  await user.keyboard('{Enter}{ArrowRight}{Enter}');
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 3, miss' })).toHaveFocus();
+  expect(handleCellClick).toHaveBeenCalledTimes(1);
+  rerender(<Board {...props} turn={false} />);
+  await user.keyboard('{Home}{Enter}');
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, not attacked' }))
+    .toHaveAttribute('aria-disabled', 'true');
+  expect(handleCellClick).toHaveBeenCalledTimes(1);
 });
