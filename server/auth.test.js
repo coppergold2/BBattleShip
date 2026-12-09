@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const User = require('./models/User');
 const Game = require('./models/Game');
 const { EMAIL_COLLATION, isValidNewPassword } = require('./services/authPolicy');
+const { findLast10GamesForUser, calculateWinRate } = require('./services/gameStats');
 const { server, io } = require('./index');
 
 test('new users receive the current time as their immutable creation date', () => {
@@ -25,6 +26,34 @@ test('new passwords respect character and bcrypt byte boundaries', () => {
     assert.equal(isValidNewPassword('a'.repeat(73)), false);
     assert.equal(isValidNewPassword('😀'.repeat(18)), true);
     assert.equal(isValidNewPassword('😀'.repeat(19)), false);
+});
+
+test('game statistics preserve recent history and win-rate results', async (t) => {
+    const userId = new mongoose.Types.ObjectId();
+    const gameIds = Array.from({ length: 12 }, () => new mongoose.Types.ObjectId());
+    const games = [
+        { winner: { user: userId }, loser: { user: null } },
+        { winner: { user: null }, loser: { user: userId } },
+        { winner: { user: userId }, loser: { user: null } }
+    ];
+    t.mock.method(User, 'findById', async () => ({ games: gameIds }));
+    const queries = [];
+    t.mock.method(Game, 'find', (query) => {
+        const call = { query, populated: [] };
+        queries.push(call);
+        return {
+            sort(order) { call.sort = order; return this; },
+            populate(options) { call.populated.push(options); return this; },
+            then(resolve, reject) { return Promise.resolve(games).then(resolve, reject); }
+        };
+    });
+
+    assert.deepEqual(await findLast10GamesForUser(userId), games);
+    assert.deepEqual(queries[0].query, { _id: { $in: gameIds.slice(-10) } });
+    assert.deepEqual(queries[0].sort, { createdAt: -1 });
+    assert.deepEqual(queries[0].populated.map(({ path }) => path), ['winner.user', 'loser.user']);
+    assert.deepEqual(await calculateWinRate(userId), { wins: 2, losses: 1, winRate: 67 });
+    assert.deepEqual(queries[1].query, { _id: { $in: gameIds } });
 });
 
 test('auth enforces case-insensitive accounts, password policy and rate limits', async (t) => {
@@ -76,6 +105,33 @@ test('auth enforces case-insensitive accounts, password policy and rate limits',
 
     let response = await post('login', { email: ' LEGACY@example.COM ', password: 'old' });
     assert.equal(response.status, 200);
+    const loginCookie = response.headers.get('set-cookie');
+    assert.match(loginCookie, /HttpOnly/i);
+    assert.match(loginCookie, /SameSite=Lax/i);
+    const tokenCookie = loginCookie.split(';')[0];
+    const loginBody = await response.json();
+    assert.equal(loginBody.userName, 'Legacy');
+    assert.deepEqual(loginBody.allGameStats, { wins: 0, losses: 0, winRate: 0 });
+
+    response = await fetch(`${url}/api/auth/session`);
+    assert.equal(response.status, 401);
+    response = await fetch(`${url}/api/auth/session`, { headers: { Cookie: 'token=invalid' } });
+    assert.equal(response.status, 401);
+    response = await fetch(`${url}/api/auth/session`, { headers: { Cookie: tokenCookie } });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).id, String(users[0]._id));
+    assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
+
+    response = await fetch(`${url}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Cookie: tokenCookie }
+    });
+    assert.equal(response.status, 200);
+    assert.equal(users[0].isLoggedIn, false);
+    assert.match(response.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/i);
+    response = await post('logout');
+    assert.equal(response.status, 401);
+
     for (let i = 0; i < 9; i++) {
         response = await post('login', { email: 'legacy@example.com', password: 'wrong' });
         assert.equal(response.status, 401);

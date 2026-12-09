@@ -120,6 +120,25 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await placement;
     };
 
+    await t.test('logout notifies other tabs and updates the online user count', async (subtest) => {
+        const user = makeUser();
+        const [current, other] = await connectTabs(subtest, user, 2);
+        const otherLogout = nextEvent(other, 'logout');
+        const currentCount = nextEvent(current, 'userCountUpdate', (count) => count === 0);
+        const currentLogout = subtest.mock.fn();
+        current.on('logout', currentLogout);
+        const token = jwt.sign({ userId: user._id, userName: user.userName }, process.env.JWT_SECRET);
+        const response = await fetch(`${url}/api/auth/logout`, {
+            method: 'POST',
+            headers: { Cookie: `token=${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ socketId: current.id })
+        });
+        assert.equal(response.status, 200);
+        await Promise.all([otherLogout, currentCount]);
+        assert.equal(currentLogout.mock.callCount(), 0);
+        assert.equal(user.isLoggedIn, false);
+    });
+
     await t.test('does not log ship locations when ships are placed', async (subtest) => {
         const user = makeUser();
         const [socket] = await connectTabs(subtest, user);
