@@ -659,7 +659,7 @@ const App = () => {
       setPbCellClass((oldClass) => {
         const newCellClass = [...oldClass];
         shipLocs.forEach((loc) => {
-          newCellClass[loc].shipName = shipName
+          newCellClass[loc] = { ...newCellClass[loc], shipName };
         }
         )
         return newCellClass
@@ -675,7 +675,7 @@ const App = () => {
       setPbCellClass((oldClass) => {
         const newCellClass = [...oldClass];
         for (const loc of shipLocs) {
-          newCellClass[loc].shipName = null;
+          newCellClass[loc] = { ...newCellClass[loc], shipName: null };
         }
         return newCellClass;
       });
@@ -762,13 +762,8 @@ const App = () => {
     })
     socket.current.on('hit', (pos, num) => {
       setObCellClass((oldClass) => {
-        // Create a new array by cloning the old state
         const newCellClass = [...oldClass];
-
-        // Set hit to true at the specified position
-        newCellClass[pos].hit = true;
-
-        // Return the updated state
+        newCellClass[pos] = { ...newCellClass[pos], hit: true };
         return newCellClass;
       });
       setStats((prevStats) => ({
@@ -779,13 +774,8 @@ const App = () => {
     })
     socket.current.on('miss', (pos, num) => {
       setObCellClass((oldClass) => {
-        // Create a new array by cloning the old state
         const newCellClass = [...oldClass];
-
-        // Set miss to true at the specified position
-        newCellClass[pos].miss = true;
-
-        // Return the updated state
+        newCellClass[pos] = { ...newCellClass[pos], miss: true };
         return newCellClass;
       });
       setStats((prevStats) => ({
@@ -798,16 +788,10 @@ const App = () => {
     socket.current.on('destroy', (result) => {
       setInfo("You destroyed the " + result[0] + " ship");
       setObCellClass((oldClass) => {
-        // Create a new array by cloning the old state
         const newCellClass = [...oldClass];
-
         result[1].forEach((shipLoc) => {
-          newCellClass[shipLoc].shipName = result[0];
+          newCellClass[shipLoc] = { ...newCellClass[shipLoc], shipName: result[0] };
         })
-        // Set hit to true at the specified position
-
-
-        // Return the updated state
         return newCellClass;
       });
     })
@@ -840,13 +824,8 @@ const App = () => {
     })
     socket.current.on('omiss', (pos, num) => {
       setPbCellClass((oldClass) => {
-        // Create a new array by cloning the old state
         const newCellClass = [...oldClass];
-
-        // Set miss to true at the specified position
-        newCellClass[pos].omiss = true;
-
-        // Return the updated state
+        newCellClass[pos] = { ...newCellClass[pos], omiss: true };
         return newCellClass;
       });
       setStats((prevStats) => ({
@@ -857,13 +836,8 @@ const App = () => {
     })
     socket.current.on('ohit', (pos, num) => {
       setPbCellClass((oldClass) => {
-        // Create a new array by cloning the old state
         const newCellClass = [...oldClass];
-
-        // Set hit to true at the specified position
-        newCellClass[pos].ohit = true;
-
-        // Return the updated state
+        newCellClass[pos] = { ...newCellClass[pos], ohit: true };
         return newCellClass;
       });
       setInfo("Your opponent hit your ship")
