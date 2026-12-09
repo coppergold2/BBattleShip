@@ -206,25 +206,6 @@ class Player {
         this.disconnecting = false;
 
     }
-    displayGrid() {
-        let board = this.board;
-        if (board.length !== 100) {
-            console.error("Invalid board size. Expected an array of length 100.");
-            return;
-        }
-        console.log("player displayGrid", this.id)
-        const grid = [];
-
-        for (let i = 0; i < 100; i += 10) {
-            const row = board.slice(i, i + 10);
-            grid.push(row);
-        }
-
-        console.log("Grid:");
-        for (const row of grid) {
-            console.log(row.join(" "));
-        }
-    }
     reset() {
         this.board = Array(100).fill(0); // Initialize empty board
         this.isFlipped = false;
@@ -259,49 +240,7 @@ class Computer {
         this.opponentShipRemain = { 'destroyer': 1, 'submarine': 1, 'cruiser': 1, 'battleship': 1, 'carrier': 1, 'minSizeShip': 2, 'maxSizeShip': 5 }
         this.userName = "AI"
     }
-    displayGrid() {
-        let board = this.board;
-        if (board.length !== 100) {
-            console.error("Invalid board size. Expected an array of length 100.");
-            return;
-        }
-        console.log("computer displayGrid", this.id)
-        const grid = [];
-
-        for (let i = 0; i < 100; i += 10) {
-            const row = board.slice(i, i + 10);
-            grid.push(row);
-        }
-
-        console.log("Grid:");
-        for (const row of grid) {
-            console.log(row.join(" "));
-        }
-    }
-    displayPossHitGrid() {
-        const board = this.possHitLocations;
-        console.log(this.id);
-        const grid = [];
-        for (let i = 0; i < 100; i += 10) {
-            const row = [];
-            for (let j = i; j < i + 10; j++) {
-                // Check if the index (j) is present in the set using the has method
-                if (board.has(j)) {
-                    row.push(1);
-                } else {
-                    row.push(0);
-                }
-            }
-            grid.push(row);
-        }
-
-        console.log("possHitLocations:");
-        for (const row of grid) {
-            console.log(row.join(" "));
-        }
-    }
 }
-
 
 const players = {};
 const gameRooms = {}; // roomCode => game session
@@ -629,8 +568,6 @@ const handleAIDestroy = (computer, destroyShip, roomCode) => {
     }
     gameRoom.players[computer].opponentShipRemain['minSizeShip'] = minSize;
     gameRoom.players[computer].opponentShipRemain['maxSizeShip'] = maxSize;
-    console.log('minSizeShip:', gameRoom.players[computer].opponentShipRemain['minSizeShip'])
-    console.log('maxSizeShip:', gameRoom.players[computer].opponentShipRemain['maxSizeShip'])
 
     if (gameRoom.players[computer].hitLocs.length != 0) {
         gameRoom.players[computer].possHitDirections = checkAdjacentCells(gameRoom.players[computer].hitLocs[0], gameRoom.players[computer].possHitLocations, gameRoom.players[computer].opponentShipRemain.minSizeShip, true, gameRoom.players[computer].hitLocs);
@@ -643,7 +580,6 @@ const handleAIDestroy = (computer, destroyShip, roomCode) => {
     }
 }
 const checkMinAllDirection = (nextHitLocations, possHitLocations, minSizeShip) => {
-    console.log("minSizeShip", minSizeShip)
     const countDirctionLocation = { 0: [], 1: [], 2: [], 3: [], 4: [] }
     let temp = 1
     let count = 0
@@ -719,7 +655,6 @@ const checkMinAllDirection = (nextHitLocations, possHitLocations, minSizeShip) =
     }
 
     let pickNum = pickNumber(countDirctionLocation);
-    console.log("checkMinAllDirection Result", pickNum);
     return countDirctionLocation[pickNum];
 }
 
@@ -767,7 +702,6 @@ const checkMostValueableHit = (nextHitLocations, possHitLocations, maxSizeShip, 
         }
         tempPossHitLocations = new Set(possHitLocations)
     }
-    console.log("mostEliminate", mostEliminate);
     if ((maxSizeShip == 2 && mostEliminate > 2) || minSizeShip > 2 || totalMisses >= 30) {
         return [...mostELocations]
     }
@@ -804,7 +738,6 @@ function pickNumber(countDirectionLocation) {
 
 const pickDirection = (possHitDirections) => {
     const numDirRemain = possHitDirections.filter(element => element !== -1).length;
-    console.log("numDirRemain", numDirRemain);
     return numDirRemain == 1 ? possHitDirections.findIndex(element => element !== -1) : randomIndexNonMinusOne(possHitDirections);
 }
 
@@ -828,7 +761,6 @@ const checkPossHitLocs = (computer, roomCode) => {
     if (gameRoom == null) {
         return;
     }
-    console.log("got to here before bugging")
     for (let loc of gameRoom.players[computer].possHitLocations) {
         const result = checkAdjacentCells(loc, gameRoom.players[computer].possHitLocations, gameRoom.players[computer].opponentShipRemain['minSizeShip'], false, gameRoom.players[computer].hitLocs)
         if (result == false) {
@@ -866,7 +798,6 @@ const computerMove = async (curPlayer, opponent, roomCode) => {
         gameRoom.players[opponent].possHitLocations.delete(pos);
         gameRoom.players[opponent].maxPossHitLocations.delete(pos);
 
-        console.log("computer move", pos)
         if (gameRoom.players[curPlayer].board[pos] === 0) {  // miss
             handleMissComm(opponent, curPlayer, pos, roomCode);
             handleAIMiss(opponent, curPlayer, roomCode)
@@ -885,7 +816,7 @@ const computerMove = async (curPlayer, opponent, roomCode) => {
         }
     }
     else {
-        console.log("here2")
+        console.error(`Cannot make computer move: missing player in room ${roomCode}.`);
     }
 }
 
@@ -913,7 +844,6 @@ const randomBoatPlacement = (roomCode, user) => {
         gameRoom.players[user].shipLoc[ship] = result;
         result.forEach((pos) => { gameRoom.players[user].board[pos] = 1 })
     }
-    console.log("gameRoom.players[user].shipLoc: ", gameRoom.players[user].shipLoc)
 }
 
 function generateRandomString(length) {
@@ -952,17 +882,6 @@ const checkShip = (opponent, pos, roomCode) => {
         return "normal";
     }
 }
-
-// const checkForMPOpponent = ((curPlayer) => { // there can only be two online player
-//     for (let id in players) {
-//         if (players[id].mode == "multiplayer" && id != curPlayer) {
-//             console.log("id:", id);
-//             console.log("curPlayer:", curPlayer)
-//             return id;
-//         }
-//     }
-//     return null;
-// })
 
 // Search for a room waiting for a second player
 function findOpenRoom() {
@@ -1122,7 +1041,6 @@ const handleGameEndDB = async (hitter, receiver, gameEndType, roomCode) => {
                 numHits: gameRoom.players[receiver].numHits,
                 numMisses: gameRoom.players[receiver].numMisses
             };
-            console.log("loserPlayer", loserPlayer);
 
             let savedGame = gameRoom.savedGame;
             if (!savedGame) {
@@ -1158,7 +1076,6 @@ const handleGameEndDB = async (hitter, receiver, gameEndType, roomCode) => {
             }
 
             await Promise.all(updatePromises);
-            console.log('Game ended and saved successfully');
             return savedGame;
         } catch (error) {
             console.error('Error ending game:', error);
@@ -1472,7 +1389,6 @@ app.post('/api/auth/logout', async (req, res) => {
 io.use((socket, next) => {
     const cookies = socket.request.headers.cookie;
     if (!cookies) {
-        console.log("No cookies found in socket handshake");
         return next(new Error("Authentication error: No cookies"));
     }
 
@@ -1480,7 +1396,6 @@ io.use((socket, next) => {
     const token = parsedCookies.token;
 
     if (!token) {
-        console.log("No token cookie found");
         return next(new Error("Authentication error: Token cookie missing"));
     }
 
@@ -1489,8 +1404,7 @@ io.use((socket, next) => {
         socket.userId = payload.userId;
         socket.userName = payload.userName;
         next();
-    } catch (err) {
-        console.log("JWT error in socket:", err.message);
+    } catch {
         return next(new Error("Authentication error: Invalid token"));
     }
 });
@@ -1705,13 +1619,10 @@ io.on('connection', async (socket) => {
         if (currentRoom.isSinglePlayer) {
             socket.emit("updatePossHitLocation", [...opponent.maxPossHitLocations]);
         }
-        console.log("gameRoom.turn in reconnect", currentRoom.turn);
         return { restored: true };
     };
 
     if (socket.recovered) {
-        console.log("🔄 Session recovered", socket.id);
-        console.log("socket room", socket.rooms, "socket data", socket.data)
         const restoreResult = await restoreCurrentRoom();
         if (!restoreResult.restored) {
             if (socket.data.roomCode) {
@@ -1719,8 +1630,6 @@ io.on('connection', async (socket) => {
             }
             await emitLoginRestore("Reconnected");
         }
-    } else {
-        console.log("🆕 New connection", socket.id);
     }
 
     if (userSockets.has(userId)) {
@@ -1731,7 +1640,6 @@ io.on('connection', async (socket) => {
         io.emit("userCountUpdate", userSockets.size)
     }
 
-    console.log("userSockets after adding in socket connection event: ", userSockets)
 
     socket.on('heartbeat', async () => {
         if (userId) {
@@ -1739,7 +1647,6 @@ io.on('connection', async (socket) => {
         }
     });
     socket.on("restoreLogin", async () => {
-        console.log("Restoring user session for socket", socket.id);
         const restoreResult = await restoreCurrentRoom({ claim: false });
         if (restoreResult.pendingSocketId) {
             const isStillOwnedByOtherTab = () => {
@@ -2231,7 +2138,6 @@ io.on('connection', async (socket) => {
                 })
                 gameRoom.players[userId].shipLoc[gameRoom.players[userId].activeShip] = result;
                 gameRoom.players[userId].numPlaceShip++;
-                console.log(gameRoom.players[userId].shipLoc)
                 socket.emit("shipPlacement", result, gameRoom.players[userId].activeShip);
                 gameRoom.players[userId].activeShip = null;
             }
@@ -2285,8 +2191,6 @@ io.on('connection', async (socket) => {
         }
         else if (gameRoom.isSinglePlayer == false && gameRoom.start == false && gameRoom.status == 'waiting') {
             const opponent = gameRoom.players[userId].opponent;
-            // console.log("userId:", userId)
-            // opponent = checkForMPOpponent(userId);
             if (gameRoom.players[userId].numPlaceShip != 5) {
                 socket.emit("not enough ship", "Please place all your ship before starting")
             }
@@ -2297,7 +2201,6 @@ io.on('connection', async (socket) => {
                 socket.emit("info", "Your opponent is not ready yet, please wait");
             }
             else if (opponent != null && gameRoom.players[opponent].numPlaceShip == 5) {
-                // console.log("players array", players)
                 gameRoom.start = true;
                 gameRoom.status = 'in_progress'
                 gameRoom.gameStartTime = new Date();
@@ -2310,7 +2213,6 @@ io.on('connection', async (socket) => {
             }
 
         }
-        // gameRoom.players[userId].displayGrid()
         //gameStartTime = new Date();
     })
     socket.on("restartSinglePlayer", () => {
@@ -2444,9 +2346,7 @@ io.on('connection', async (socket) => {
         const chatMessage = addMessage(gameRoom, createPlayerMessage(gameRoom.players[userId].userName, message));
         io.to(gameRoom.roomCode).emit("message", chatMessage)
     });
-    socket.on('disconnect', async (reason, details) => {  // now it is using oquit of the opponent on the server side to subtract connected clients
-        console.log(socket.id, "Disconnected in server side because", reason, "details", details);
-        console.log("in socket.on disconnect: socket.rooms", socket.rooms, "socket.data.roomCode", socket.data.roomCode)
+    socket.on('disconnect', async (reason) => {  // now it is using oquit of the opponent on the server side to subtract connected clients
         const forceDisconnect = reason == "server namespace disconnect" ||
             reason == "client namespace disconnect" ||
             reason == "server shutting down";
@@ -2571,10 +2471,8 @@ io.on('connection', async (socket) => {
             sockets.delete(socket.id);
             if (sockets.size === 0) {
                 userSockets.delete(userId); // Optional: cleanup if no sockets remain
-                console.log(`User ${userId} has no more active sockets.`);
                 io.emit("userCountUpdate", userSockets.size)
             }
-            console.log("userSockets after deleting in disconnect event", userSockets)
         }
 
     })

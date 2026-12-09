@@ -52,9 +52,12 @@ afterEach(() => {
 });
 
 test('checks the API session and shows the login form when signed out', async () => {
+  const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
   render(<App />);
 
   expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+  expect(errorSpy).not.toHaveBeenCalled();
   expect(screen.getByText(`Version ${packageJson.version}`)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'View Source on GitHub' })).toHaveStyle({ color: '#dfff00' });
   const releaseNotes = screen.getByRole('link', {
@@ -64,6 +67,15 @@ test('checks the API session and shows the login form when signed out', async ()
   expect(releaseNotes).toHaveAttribute('target', '_blank');
   expect(releaseNotes).toHaveAttribute('rel', 'noopener noreferrer');
   expect(api.get).toHaveBeenCalledWith('/api/auth/session');
+});
+
+test('reports unexpected session restoration errors', async () => {
+  const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+  api.get.mockRejectedValue(new Error('Network error'));
+  render(<App />);
+
+  await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('Failed to restore session:', 'Network error'));
+  expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
 });
 
 test('keyboard placement previews and blocks invalid positions before sending a valid placement', async () => {
@@ -104,6 +116,7 @@ test('keyboard placement previews and blocks invalid positions before sending a 
 });
 
 test('sends login credentials to the auth API and opens a socket after success', async () => {
+  const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
   api.post.mockResolvedValue({
     data: {
       id: 'user-id',
@@ -126,6 +139,11 @@ test('sends login credentials to the auth API and opens a socket after success',
     });
   });
   expect(createSocket).toHaveBeenCalled();
+  const socketInstance = createSocket.mock.results[0].value;
+  const singlePlayerHandler = socketInstance.on.mock.calls.find(([event]) => event === 'singleplayer')[1];
+  act(() => singlePlayerHandler());
+  await userEvent.type(screen.getByPlaceholderText('Enter command'), 'private command');
+  expect(logSpy).not.toHaveBeenCalled();
 });
 
 test('shows a blocking reconnect overlay instead of alerting on transient socket errors', async () => {

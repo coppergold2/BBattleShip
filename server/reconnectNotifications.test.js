@@ -120,6 +120,28 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await placement;
     };
 
+    await t.test('does not log ship locations when ships are placed', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        await startGame(socket, 'singleplayer');
+        const log = subtest.mock.method(console, 'log', () => {});
+
+        const selected = nextEvent(socket, 'selectShip');
+        socket.emit('selectShip', 'destroyer');
+        await selected;
+        const placed = nextEvent(socket, 'shipPlacement');
+        socket.emit('shipPlacement', 0);
+        assert.deepEqual((await placed)[0], [0, 1]);
+        const random = nextEvent(socket, 'randomresult');
+        socket.emit('random');
+        await random;
+        assert.equal(log.mock.callCount(), 0);
+
+        const home = nextEvent(socket, 'home');
+        socket.emit('home');
+        await home;
+    });
+
     await t.test('rejects room events before joining and invalid ship names', async (subtest) => {
         const user = makeUser();
         const [socket] = await connectTabs(subtest, user);

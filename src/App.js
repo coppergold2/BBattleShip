@@ -225,13 +225,9 @@ const App = () => {
       socket.current.off();
       socket.current.disconnect();
       socket.current = null;
-      console.log("disconnected previous socket in connect socket");
     }
     socket.current = createSocket();
-    console.log("connectSocket function global scope is runned")
     socket.current.on("connect", () => {
-      console.log("✅ Socket connected:", socket.current.id);
-      console.log("🔁 Was session recovered?", socket.current.recovered);
       if (!socket.current.recovered) {
         socket.current.emit("restoreLogin");
       }
@@ -258,10 +254,7 @@ const App = () => {
       }
     });
 
-    socket.current.on('disconnect', (reason, details) => { // might need to prepare for reconnection
-      console.log('Disconnected in client side because:', reason, "and the socketId is", socket.current.id);
-      console.log('Client Disconnect details', details)
-
+    socket.current.on('disconnect', (reason) => { // might need to prepare for reconnection
       clearInterval(heartbeatInterval.current);
       heartbeatInterval.current = null;
       setReconnectAvailable(false);
@@ -388,7 +381,6 @@ const App = () => {
       }));
       document.title = `BattleShip - ${userName}`
       setInfo(msg)
-      console.log("restoreLogin is runned")
       setIsLoading(false)
     })
     const restoreGameView = ({
@@ -624,9 +616,6 @@ const App = () => {
       reset();
       setIsLoading(false);
     })
-    // socket.current.on("updateMultiplayerCount", (connectedMPClients) => {
-    //   console.log("updateMultiplayerCount: ", connectedMPClients);
-    // })
     socket.current.on("message", (newMessage) => {
       setMessages(prevMessages => [...prevMessages, newMessage]);
     });
@@ -679,7 +668,6 @@ const App = () => {
         }
         return newCellClass;
       });
-      console.log(index);
       setShipLocHover(new Set([index]))
       setShipPlacementValid(null);
       setPlacedShips((prevPlacedShips) => prevPlacedShips.filter(ship => ship !== shipName));
@@ -688,7 +676,6 @@ const App = () => {
       setShipPlacementError(message);
     })
     socket.current.on('start', () => {
-      console.log("start event detected")
       setObCellClass(
         Array.from({ length: 100 }, () => (
           {
@@ -879,7 +866,6 @@ const App = () => {
   };
   useEffect(() => {
     return () => {
-      console.log("Component is really unmounting");
       clearInterval(heartbeatInterval.current);
       heartbeatInterval.current = null;
       if (socket.current) {
@@ -1061,7 +1047,6 @@ const App = () => {
 
   useEffect(() => {
     setIsLoading(true);
-    console.log("verifyToken useEffect runned");
 
     api.get('/api/auth/session')
       .then(res => {
@@ -1076,8 +1061,10 @@ const App = () => {
         document.title = `BattleShip - ${res.data.userName}`;
         connectSocket(); // ⬅️ No token needed anymore
       })
-      .catch(() => {
-        console.log("No active session was restored");
+      .catch(error => {
+        if (error?.response?.status !== 401) {
+          console.error('Failed to restore session:', error?.message || 'Unknown error');
+        }
       })
       .finally(() => {
         setIsLoading(false);
@@ -1141,7 +1128,6 @@ const App = () => {
   }
 
   const handleInputChange = (msg) => {
-    console.log("msg", msg)
     setInput(msg);
   }
 
@@ -1174,7 +1160,6 @@ const App = () => {
     reset();
     setIsLoggedIn(false);
     setNumOnline(0);
-    console.log("login false here 3")
     setHomeStats({ id: "", userName: "", lastTenGames: [], allGameStats: { wins: 0, losses: 0, winRate: 0 } });
 
     document.title = "BattleShip";
@@ -1201,7 +1186,6 @@ const App = () => {
     setAuthError("");
     api.post('/api/auth/login', { email, password })
       .then(response => {
-        console.log('Login successful:', response.data);
         setIsLoggedIn(true);
         setHomeStats((prevHomeStats) => ({
           ...prevHomeStats,
@@ -1235,7 +1219,6 @@ const App = () => {
 
     api.post('/api/auth/register', { userName: username, email, password })
       .then(response => {
-        console.log('Registration successful:', response.data);
 
         setIsLoggedIn(true);
         setHomeStats(prev => ({
