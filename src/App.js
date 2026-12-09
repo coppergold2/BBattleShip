@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import './App.css'
 import Game from './components/Game'
 import Home from './components/Home'
@@ -433,10 +433,10 @@ const App = () => {
         });
 
         for (let index = 0; index < player.board.length; index++) {
-          if (player.board[index] == 2 || player.board[index] == 4) {
+          if (player.board[index] === 2 || player.board[index] === 4) {
             newCellClass[index].ohit = true;
           }
-          else if (player.board[index] == 3) {
+          else if (player.board[index] === 3) {
             newCellClass[index].omiss = true;
           }
         }
@@ -1041,7 +1041,7 @@ const App = () => {
         }
       }
     }
-    if (result != null && result.size != 0) {
+    if (result != null && result.size !== 0) {
       setShipPlacementValid(true);
       setShipLocHover(result);
     }
@@ -1066,6 +1066,8 @@ const App = () => {
       const firstShipCell = Math.min(...shipLocs);
       handleShipHover(firstShipCell)
     }
+    // Recalculate the current preview only when orientation or placed ships change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFlipped, placedShips])
 
   useEffect(() => {
@@ -1106,6 +1108,8 @@ const App = () => {
       .finally(() => {
         setIsLoading(false);
       });
+    // Restore the session once on mount; reconnect handlers are registered by connectSocket.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleCellClick = (id) => {
@@ -1137,7 +1141,7 @@ const App = () => {
 
   const sendMessage = (type) => {
     if (input.trim()) {
-      if (!(type == 'message' && chatEnable == false)) {
+      if (!(type === 'message' && chatEnable === false)) {
         const message = input.trim();
         socket.current.emit(type, message);
         setInput('');
@@ -1156,7 +1160,7 @@ const App = () => {
   // }
 
   const handleNewUserClick = () => {
-    if (register == false) {
+    if (register === false) {
       setRegister(true)
       resetForm()
     }

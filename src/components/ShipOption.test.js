@@ -1,3 +1,5 @@
+/* Ship graphics have no semantic selectors; these tests verify their rendered classes. */
+/* eslint-disable testing-library/no-container, testing-library/no-node-access */
 import { render } from '@testing-library/react';
 import ShipOptions from './ShipOption';
 

@@ -19,6 +19,8 @@ beforeEach(() => {
 test('submits trimmed login email and the entered password', () => {
   render(<Login {...baseProps} />);
 
+  // Submit directly so whitespace normalization is tested independently of browser validation.
+  // eslint-disable-next-line testing-library/no-node-access
   fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }).closest('form'));
 
   expect(baseProps.handleLogin).toHaveBeenCalledWith('captain@example.com', 'secret');
@@ -28,6 +30,7 @@ test('submits trimmed login email and the entered password', () => {
 test('submits normalized registration fields and preserves the password', () => {
   render(<Login {...baseProps} register />);
 
+  // eslint-disable-next-line testing-library/no-node-access
   fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form'));
 
   expect(baseProps.handleRegister).toHaveBeenCalledWith(
@@ -47,6 +50,7 @@ test('does not submit when required account fields are blank after trimming', ()
     />
   );
 
+  // eslint-disable-next-line testing-library/no-node-access
   fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form'));
 
   expect(baseProps.handleRegister).not.toHaveBeenCalled();

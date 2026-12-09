@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import Command from './Command'
 
 const Board = ({
   className, turn, obCellClass, pbCellClass, activeShip, shipLocHover,
@@ -120,7 +119,7 @@ const Board = ({
         } else if (element.miss === true) {
           classNameArr[index] += " miss";
         }
-        if (element.shipName === null && element.hit === false && element.miss === false && turn == true) {
+        if (element.shipName === null && element.hit === false && element.miss === false && turn === true) {
           classNameArr[index] += " grab";
         }
       });

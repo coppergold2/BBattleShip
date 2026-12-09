@@ -8,6 +8,15 @@ const Game = require('./models/Game');
 const { EMAIL_COLLATION, isValidNewPassword } = require('./services/authPolicy');
 const { server, io } = require('./index');
 
+test('new users receive the current time as their immutable creation date', () => {
+    const before = Date.now();
+    const user = new User({ userName: 'Player', email: 'player@example.com', password: 'password' });
+    const after = Date.now();
+    assert.ok(user.createdAt instanceof Date);
+    assert.ok(user.createdAt.getTime() >= before && user.createdAt.getTime() <= after);
+    assert.equal(User.schema.path('createdAt').options.immutable, true);
+});
+
 test('new passwords respect character and bcrypt byte boundaries', () => {
     assert.equal(isValidNewPassword('a'.repeat(14)), false);
     assert.equal(isValidNewPassword(' '.repeat(15)), false);

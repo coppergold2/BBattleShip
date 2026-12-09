@@ -1,3 +1,5 @@
+/* Board and ship graphics do not expose semantic selectors; these tests verify their rendered classes. */
+/* eslint-disable testing-library/no-container, testing-library/no-node-access */
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
@@ -533,7 +535,7 @@ test('keeps the last online count visible during a transient disconnect', async 
     handlerFor('disconnect')('transport close');
   });
 
-  expect(document.querySelector('.user-count')).toHaveTextContent('6 users online');
+  expect(screen.getByText(/users online/)).toHaveTextContent('6 users online');
 });
 
 test('shows the authentication error returned by the login API', async () => {

@@ -62,7 +62,8 @@ The website is primarily designed for desktop screens but is also optimized for 
 
 The app version shown in the footer comes from the root `package.json` and links to the release history. Use semantic versioning for releases and update the version with `npm version patch`, `npm version minor`, or `npm version major`; npm keeps `package-lock.json` in sync. Add player-facing notes for each release to the top of `public/release-notes.html` without removing previous entries. The published history starts with version 0.4.0.
 
-Use npm as the package manager; `package-lock.json` is the canonical dependency lockfile.
+Use npm as the package manager; `package-lock.json` is the canonical dependency lockfile. CI tests Node.js 22 and 24.
 Run frontend tests with `npm test` and backend service tests with `npm run test:server`.
 Frontend tests use Jest and React Testing Library; backend tests use Node's built-in `node:test`, including Socket.IO integration tests with mocked database access.
-Before opening a pull request, run both suites and `npm run build`. The GitHub Actions workflow runs these checks on pushes and pull requests.
+Run `npm run lint` to check frontend and backend code. Frontend warnings fail the gate; the backend gate permits the existing 63 warnings without allowing the total to increase. Resolve those warnings incrementally and lower the limit as they are fixed.
+Before opening a pull request, run lint, both suites and `npm run build`. The GitHub Actions workflow runs these checks on pushes and pull requests, with CI build warnings treated as failures.

@@ -1,4 +1,6 @@
-import { createEvent, fireEvent, render } from '@testing-library/react';
+/* Board cells have no semantic selectors; tests exercise individual rendered cells. */
+/* eslint-disable testing-library/no-container, testing-library/no-node-access */
+import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import Board from './Board';
 
 const firePointerClick = (element, pointerType) => {
@@ -41,7 +43,7 @@ test('places a ship immediately when clicked with a mouse', () => {
 
 test('requires a second tap on the same cell to place a ship on touch input', () => {
   const handleShipPlacement = jest.fn();
-  const { container, getByRole } = render(
+  const { container } = render(
     <Board
       className="player-board"
       turn={null}
@@ -61,7 +63,7 @@ test('requires a second tap on the same cell to place a ship on touch input', ()
   firePointerClick(targetCell, 'touch');
   expect(handleShipPlacement).not.toHaveBeenCalled();
   expect(targetCell).toHaveClass('destroyer', 'hover');
-  expect(getByRole('status')).toHaveTextContent('Tap the same cell again to place.');
+  expect(screen.getByRole('status')).toHaveTextContent('Tap the same cell again to place.');
 
   firePointerClick(targetCell, 'touch');
   expect(handleShipPlacement).toHaveBeenCalledWith(10);
@@ -69,7 +71,7 @@ test('requires a second tap on the same cell to place a ship on touch input', ()
 
 test('does not place a ship from an invalid touch draft', () => {
   const handleShipPlacement = jest.fn();
-  const { container, getByRole } = render(
+  const { container } = render(
     <Board
       className="player-board"
       turn={null}
@@ -89,7 +91,7 @@ test('does not place a ship from an invalid touch draft', () => {
   expect(invalidCell).toHaveClass('invalid-placement');
   expect(invalidCell).toHaveStyle({ cursor: 'not-allowed' });
   expect(invalidCell).toHaveAttribute('title', 'Cannot place ship here');
-  expect(getByRole('status')).toHaveTextContent('This ship cannot be placed here.');
+  expect(screen.getByRole('status')).toHaveTextContent('This ship cannot be placed here.');
 
   firePointerClick(invalidCell, 'touch');
   firePointerClick(invalidCell, 'touch');
@@ -97,7 +99,7 @@ test('does not place a ship from an invalid touch draft', () => {
 });
 
 test('shows server placement rejections as non-blocking status feedback', () => {
-  const { getByRole, queryByRole } = render(
+  render(
     <Board
       className="player-board"
       turn={null}
@@ -108,8 +110,8 @@ test('shows server placement rejections as non-blocking status feedback', () => 
     />
   );
 
-  expect(getByRole('status')).toHaveTextContent('This ship cannot be placed here.');
-  expect(queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('This ship cannot be placed here.');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 test('allows selecting an already placed ship for replacement', () => {
@@ -248,7 +250,7 @@ test('shows unavailable attack feedback on touch, but not on mouse hover', () =>
     handleCellHoverOut: jest.fn(),
     handleCellHover,
   };
-  const { container, getByRole, queryByRole, rerender } = render(
+  const { container, rerender } = render(
     <Board {...boardProps} hoveredCell={null} />
   );
   const targetCell = container.querySelectorAll('.opponent-board .cell')[5];
@@ -258,24 +260,24 @@ test('shows unavailable attack feedback on touch, but not on mouse hover', () =>
   rerender(<Board {...boardProps} hoveredCell={5} />);
   expect(targetCell).toHaveClass('unavailable-target');
   expect(targetCell).not.toHaveClass('hittable');
-  expect(queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
   fireEvent.click(targetCell);
   expect(handleCellClick).not.toHaveBeenCalled();
-  expect(queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
   rerender(<Board {...boardProps} hoveredCell={null} />);
-  expect(queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
   firePointerClick(targetCell, 'touch');
   expect(handleCellClick).not.toHaveBeenCalled();
   expect(targetCell).toHaveClass('unavailable-target');
-  expect(getByRole('status')).toHaveTextContent('This location is not available to attack.');
+  expect(screen.getByRole('status')).toHaveTextContent('This location is not available to attack.');
 });
 
 test('requires a second tap on the same cell to attack on touch input', () => {
   const handleCellClick = jest.fn();
-  const { container, queryByRole } = render(
+  const { container } = render(
     <Board
       className="opponent-board"
       turn={true}
@@ -293,7 +295,7 @@ test('requires a second tap on the same cell to attack on touch input', () => {
   expect(handleCellClick).not.toHaveBeenCalled();
   expect(cells[5]).toHaveClass('attack-draft');
   // No status banner: it would shift the board layout on every draft.
-  expect(queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
   firePointerClick(cells[6], 'touch');
   expect(handleCellClick).not.toHaveBeenCalled();

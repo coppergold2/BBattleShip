@@ -1,3 +1,5 @@
+/* The message styling and time elements are verified as rendered DOM structure. */
+/* eslint-disable testing-library/no-container, testing-library/no-node-access */
 import { fireEvent, render, screen } from '@testing-library/react';
 import Chat from './Chat';
 

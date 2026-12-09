@@ -1,6 +1,5 @@
 /*UserSchema.js*/
 const mongoose = require("mongoose");
-const moment = require("moment-timezone");
 
 const UserSchema = new mongoose.Schema({
     userName: {
@@ -20,7 +19,7 @@ const UserSchema = new mongoose.Schema({
     createdAt: {
         type: Date,
         immutable: true,
-        default: () => moment.tz(Date.now(), "America/Toronto").toDate()
+        default: Date.now
     },
     isLoggedIn: {
         type: Boolean,
