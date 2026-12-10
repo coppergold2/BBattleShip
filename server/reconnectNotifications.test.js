@@ -487,6 +487,9 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const firstHit = nextEvent(first, 'hit');
         first.emit('attack', 0);
         assert.deepEqual((await firstHit).slice(0, 2), [0, 1]);
+        const repeatedHit = nextEvent(first, 'alert');
+        first.emit('attack', 0);
+        assert.equal((await repeatedHit)[0], 'This location is not available to attack');
         const secondHit = nextEvent(first, 'hit');
         const destroyed = nextEvent(first, 'destroy');
         const hitMessage = nextEvent(first, 'message', (message) => message.text === 'hit at row 1 column 2.');
@@ -503,6 +506,11 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const opponentMiss = nextEvent(second, 'miss');
         second.emit('attack', 99);
         assert.deepEqual((await opponentMiss).slice(0, 2), [99, 1]);
+        for (const pos of [0, 99]) {
+            const unavailable = nextEvent(first, 'alert');
+            first.emit('attack', pos);
+            assert.equal((await unavailable)[0], 'This location is not available to attack');
+        }
         const nextMiss = nextEvent(first, 'miss');
         first.emit('attack', 98);
         assert.deepEqual((await nextMiss).slice(0, 2), [98, 2]);
@@ -630,6 +638,27 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
             await win;
         } finally {
             releaseSave();
+            saveGame = async (game) => game;
+            const home = nextEvent(owner, 'home');
+            owner.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('reports a failure to save a winning attack', async (subtest) => {
+        const user = makeUser();
+        const [owner] = await connectTabs(subtest, user);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner);
+        saveGame = async () => { throw new Error('test game save failure'); };
+        subtest.mock.method(console, 'error', () => {});
+        try {
+            const failure = nextEvent(owner, 'alert');
+            for (const pos of [0, 1, 2, 3, 4, 10, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41]) {
+                owner.emit('attack', pos);
+            }
+            assert.equal((await failure)[0], 'The attack could not be completed.');
+        } finally {
             saveGame = async (game) => game;
             const home = nextEvent(owner, 'home');
             owner.emit('home');
