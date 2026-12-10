@@ -20,8 +20,8 @@ const registerShipPlacementHandlers = require('./socket/shipPlacement');
 const registerGameStartHandlers = require('./socket/gameStart');
 const registerGameRequestHandlers = require('./socket/gameRequest');
 const registerAttackHandler = require('./socket/attack');
+const registerGameExitHandlers = require('./socket/gameExit');
 const handleGameEndDB = require('./services/gameResult');
-const { getQuitOutcome } = require('./services/quitOutcome');
 const { getUnhitShipLocations } = require('./services/shipReveal');
 const {
     MAX_CHAT_LENGTH, timestampMessage, createPlayerMessage, createSystemMessage,
@@ -1395,141 +1395,21 @@ io.on('connection', async (socket) => {
 
     })
 
-    const handleHome = async (claimDisconnectedOpponentWin = false) => {
-        if (isRoomExpiring()) {
-            if (claimDisconnectedOpponentWin) {
-                socket.emit("claimWinUnavailable", "gameClosing");
-            } else {
-                socket.emit("info", "This game is closing. Please wait.");
-            }
-            return;
-        }
-        let leavingRoom = null;
-        let leavingPlayer = null;
-        try {
-            if (claimDisconnectedOpponentWin) {
-                const opponentId = gameRoom && gameRoom.players[userId] && gameRoom.players[userId].opponent;
-                const opponentPlayer = opponentId && gameRoom.players[opponentId];
-                const opponentSocketIsConnected = Boolean(opponentPlayer && opponentPlayer.connected &&
-                    opponentPlayer.socketId && io.sockets.sockets.has(opponentPlayer.socketId));
-                if (!gameRoom || !gameRoom.start || gameRoom.isSinglePlayer || !opponentPlayer ||
-                    opponentSocketIsConnected) {
-                    socket.emit(
-                        "claimWinUnavailable",
-                        opponentSocketIsConnected ? "opponentConnected" : "gameStateChanged"
-                    );
-                    return;
-                }
-            }
-
-            const roomCode = gameRoom.roomCode;
-            leavingRoom = gameRoom;
-            leavingPlayer = gameRoom.players[userId];
-            const opponentId = leavingPlayer.opponent;
-            const opponentPlayer = opponentId && gameRoom.players[opponentId];
-            const wasInProgress = gameRoom.start;
-            const wasFinished = gameRoom.status === 'finished';
-            leavingPlayer.disconnecting = true;
-            socket.data.roomCode = null;
-            socket.leave(roomCode);
-
-            if (wasInProgress) {
-                const opponentSocketIsConnected = Boolean(opponentPlayer &&
-                    opponentPlayer.connected &&
-                    opponentPlayer.socketId &&
-                    io.sockets.sockets.has(opponentPlayer.socketId));
-                const outcome = getQuitOutcome({
-                    userId,
-                    opponentId,
-                    isMultiplayer: !gameRoom.isSinglePlayer,
-                    opponentConnected: opponentSocketIsConnected
-                });
-                await handleGameEndDB(gameRooms, outcome.winnerId, outcome.loserId, "Quit", roomCode);
-                gameRoom.start = false;
-                gameRoom.status = 'finished';
-                gameRoom.firstDisconnect = null;
-                if (!gameRoom.isSinglePlayer && opponentPlayer && opponentSocketIsConnected) {
-                    io.to(opponentPlayer.socketId).emit(
-                        "oquit",
-                        `Your opponent ${leavingPlayer.userName} has quit, you have won!`,
-                        await findLast10GamesForUser(opponentId),
-                        await calculateWinRate(opponentId),
-                        getUnhitShipLocations(opponentPlayer.allHitLocations, leavingPlayer.shipLoc)
-                    );
-                }
-                if (gameRoom.isSinglePlayer) {
-                    notifyReconnectDismissed([userId], roomCode);
-                    deleteGameRoom(roomCode);
-                }
-            } else if (!wasFinished && !gameRoom.isSinglePlayer && opponentPlayer) {
-                const opponentSocketIsConnected = Boolean(opponentPlayer.connected &&
-                    opponentPlayer.socketId &&
-                    io.sockets.sockets.has(opponentPlayer.socketId));
-                notifyReconnectDismissed(
-                    opponentSocketIsConnected ? [userId] : Object.keys(gameRoom.players),
-                    roomCode
-                );
-                if (opponentSocketIsConnected) {
-                    io.to(opponentPlayer.socketId).emit(
-                        "info",
-                        `Your opponent ${opponentPlayer.userName} left`
-                    );
-                    const message = addMessage(gameRoom, createSystemMessage(`Player ${leavingPlayer.userName} left the game room.`));
-                    io.to(opponentPlayer.socketId).emit("message", message);
-                } else {
-                    deleteGameRoom(roomCode);
-                }
-                opponentPlayer.opponent = null;
-                delete gameRoom.players[userId];
-            } else if (!wasFinished || gameRoom.isSinglePlayer) {
-                notifyReconnectDismissed([userId], roomCode);
-                deleteGameRoom(roomCode);
-            }
-
-            if (gameRoom.status === 'finished' && !gameRoom.isSinglePlayer &&
-                gameRooms[roomCode] === gameRoom) {
-                if (wasFinished && opponentPlayer && opponentPlayer.connected &&
-                    opponentPlayer.socketId && io.sockets.sockets.has(opponentPlayer.socketId)) {
-                    io.to(opponentPlayer.socketId).emit("info", `Your opponent ${opponentPlayer.userName} left`);
-                    const message = addMessage(gameRoom, createSystemMessage(`Player ${leavingPlayer.userName} left the game.`));
-                    io.to(opponentPlayer.socketId).emit("message", message);
-                }
-                leavingPlayer.connected = false;
-                leavingPlayer.disconnectedAt = null;
-                leavingPlayer.disconnecting = false;
-                leavingPlayer.reconnectDisabled = true;
-                leavingPlayer.socketId = null;
-                notifyReconnectDismissed([userId], roomCode);
-                notifyFinishedGameAvailable(gameRoom);
-                scheduleFinishedRoomExpiry(gameRoom);
-                await cleanupFinishedRoomIfUnused(gameRoom);
-            }
-
-            let games, allGameStats;
-            games = await findLast10GamesForUser(userId);
-            allGameStats = await calculateWinRate(userId);
-            socket.emit("home", games, allGameStats);
-            const user = await User.findById(userId)
-            user.currGameRoom = null;
-            await user.save();
-            gameRoom = null;
-        } catch (err) {
-            console.error(`error handling game end DB: ${err}`);
-            if (leavingRoom && leavingPlayer &&
-                gameRooms[leavingRoom.roomCode] === leavingRoom &&
-                leavingRoom.players[userId] === leavingPlayer &&
-                !leavingPlayer.reconnectDisabled) {
-                leavingPlayer.disconnecting = false;
-                leavingPlayer.connected = true;
-                socket.data.roomCode = leavingRoom.roomCode;
-                socket.join(leavingRoom.roomCode);
-            }
-            socket.emit("homeError", "Could not return Home. Please try again.");
-        }
-    };
-
-    socket.on("home", () => handleHome());
-    socket.on("claimWin", () => handleHome(true));
+    registerGameExitHandlers({
+        socket,
+        userId,
+        io,
+        gameRooms,
+        getGameRoom: () => gameRoom,
+        setGameRoom: (room) => { gameRoom = room; },
+        isRoomExpiring,
+        addMessage,
+        notifyReconnectDismissed,
+        deleteGameRoom,
+        notifyFinishedGameAvailable,
+        scheduleFinishedRoomExpiry,
+        cleanupFinishedRoomIfUnused
+    });
 
     //     socket.on("oquit", () => {
     //         // let tempMessage = gameRoom.players[userId].messages

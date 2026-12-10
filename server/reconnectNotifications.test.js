@@ -461,6 +461,75 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         }
     });
 
+    await t.test('rejects win claims when the game is waiting or the opponent is connected', async (subtest) => {
+        const [first] = await connectTabs(subtest, makeUser());
+        const [second] = await connectTabs(subtest, makeUser());
+        await startGame(first, 'multiplayer');
+        const noOpponentClaim = nextEvent(first, 'claimWinUnavailable');
+        first.emit('claimWin');
+        assert.equal((await noOpponentClaim)[0], 'gameStateChanged');
+        await startGame(second, 'multiplayer');
+
+        const waitingClaim = nextEvent(first, 'claimWinUnavailable');
+        first.emit('claimWin');
+        assert.equal((await waitingClaim)[0], 'opponentConnected');
+
+        await placeFleet(first);
+        await placeFleet(second);
+        const started = nextEvent(first, 'start');
+        first.emit('start');
+        await started;
+        const connectedClaim = nextEvent(first, 'claimWinUnavailable');
+        first.emit('claimWin');
+        assert.equal((await connectedClaim)[0], 'opponentConnected');
+
+        const hit = nextEvent(first, 'hit');
+        first.emit('attack', 0);
+        assert.deepEqual((await hit).slice(0, 2), [0, 1]);
+        for (const socket of [first, second]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('records a win claim after an opponent disconnects', async (subtest) => {
+        const winner = makeUser();
+        const loser = makeUser();
+        const [winnerTab] = await connectTabs(subtest, winner);
+        const [loserTab, loserOtherTab] = await connectTabs(subtest, loser, 2);
+        await startGame(winnerTab, 'multiplayer');
+        await startGame(loserTab, 'multiplayer');
+        await placeFleet(winnerTab);
+        await placeFleet(loserTab);
+        const started = nextEvent(winnerTab, 'start');
+        winnerTab.emit('start');
+        await started;
+
+        let savedGame;
+        saveGame = async (game) => { savedGame = game; return game; };
+        try {
+            const disconnected = nextEvent(winnerTab, 'opponentDisconnected');
+            loserTab.io.engine.close();
+            await disconnected;
+            const home = nextEvent(winnerTab, 'home');
+            winnerTab.emit('claimWin');
+            await home;
+            assert.equal(String(savedGame.winner.user), winner._id);
+            assert.equal(String(savedGame.loser.user), loser._id);
+            assert.equal(savedGame.isCompleted, false);
+
+            const restored = nextEvent(loserOtherTab, 'restoreFinishedGame');
+            loserOtherTab.emit('reconnectGame');
+            assert.match((await restored)[0].resultMessage, /lost/);
+            const loserHome = nextEvent(loserOtherTab, 'home');
+            loserOtherTab.emit('home');
+            await loserHome;
+        } finally {
+            saveGame = async (game) => game;
+        }
+    });
+
     await t.test('validates attacks and enforces multiplayer turns while retaining turns on hits', async (subtest) => {
         const firstUser = makeUser();
         const secondUser = makeUser();
