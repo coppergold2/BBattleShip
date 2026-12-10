@@ -59,6 +59,7 @@ For keyboard play, use Tab to reach a ship option or board. On a board, use the 
 - `src/` contains the Create React App entry point, app-level styles, tests, and API/socket clients.
 - `src/components/` contains reusable game and account UI components.
 - `server/index.js` is the Express and Socket.IO backend entry point.
+- `server/socket/` contains Socket.IO event handlers.
 - `server/routes/` contains HTTP routes; `server/models/` contains the Mongoose models; `server/services/` contains game-session, room-lifecycle, combat, result persistence, statistics, and other backend helpers.
 - `public/` contains static frontend files; `docs/` contains project notes and reference screenshots.
 
@@ -67,5 +68,5 @@ The app version shown in the footer comes from the root `package.json` and links
 Use npm as the package manager; `package-lock.json` is the canonical dependency lockfile. CI tests Node.js 22 and 24.
 Run frontend tests with `npm test` and backend service tests with `npm run test:server`.
 Frontend tests use Jest and React Testing Library; backend tests use Node's built-in `node:test`, including Socket.IO integration tests with mocked database access.
-Run `npm run lint` to check frontend and backend code. Frontend warnings fail the gate; the backend gate permits the existing 63 warnings without allowing the total to increase. Resolve those warnings incrementally and lower the limit as they are fixed.
+Run `npm run lint` to check frontend and backend code. Frontend warnings fail the gate; the backend gate permits the existing 62 warnings without allowing the total to increase. Resolve those warnings incrementally and lower the limit as they are fixed.
 Before opening a pull request, run lint, both suites and `npm run build`. The GitHub Actions workflow runs these checks on pushes and pull requests, with CI build warnings treated as failures.

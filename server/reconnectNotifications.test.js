@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const { io: connect } = require('socket.io-client');
 const User = require('./models/User');
 const Game = require('./models/Game');
+const { isValidShipPlacement } = require('./services/battleshipRules');
 const { server, io } = require('./index');
 
 function nextEvent(socket, event, predicate = () => true) {
@@ -184,6 +185,109 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         assert.equal((await selected)[0], 'destroyer');
         const home = nextEvent(socket, 'home');
         socket.emit('home');
+        await home;
+    });
+
+    await t.test('preserves placement validation and ship orientation across tab takeover', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        await startGame(owner, 'singleplayer');
+
+        const selected = nextEvent(owner, 'selectShip');
+        owner.emit('selectShip', 'carrier');
+        assert.equal((await selected)[0], 'carrier');
+        const outOfBounds = nextEvent(owner, 'shipPlacementRejected');
+        owner.emit('shipPlacement', 8);
+        assert.equal((await outOfBounds)[0], 'This ship cannot be placed here.');
+        const flipped = nextEvent(owner, 'flip');
+        owner.emit('flip');
+        assert.equal((await flipped)[0], true);
+        const carrier = nextEvent(owner, 'shipPlacement');
+        owner.emit('shipPlacement', 0);
+        assert.deepEqual((await carrier).slice(0, 2), [[0, 10, 20, 30, 40], 'carrier']);
+
+        const selectDestroyer = nextEvent(owner, 'selectShip');
+        owner.emit('selectShip', 'destroyer');
+        await selectDestroyer;
+        const overlap = nextEvent(owner, 'shipPlacementRejected');
+        owner.emit('shipPlacement', 0);
+        await overlap;
+        const destroyer = nextEvent(owner, 'shipPlacement');
+        owner.emit('shipPlacement', 1);
+        assert.deepEqual((await destroyer).slice(0, 2), [[1, 11], 'destroyer']);
+
+        const replacementFlip = nextEvent(owner, 'flip');
+        const replacementSelection = nextEvent(owner, 'selectShip');
+        const replacement = nextEvent(owner, 'shipReplacement');
+        owner.emit('shipReplacement', 'carrier', 20);
+        assert.equal((await replacementFlip)[0], true);
+        assert.equal((await replacementSelection)[0], 'carrier');
+        assert.deepEqual((await replacement).slice(0, 3), [[0, 10, 20, 30, 40], 'carrier', 20]);
+
+        const restored = nextEvent(otherTab, 'restoreWaitingRoom');
+        otherTab.emit('reconnectGame');
+        const [waiting] = await restored;
+        assert.equal(waiting.player.activeShip, 'carrier');
+        assert.equal(waiting.player.isFlipped, true);
+        assert.deepEqual(waiting.player.shipLoc.destroyer, [1, 11]);
+        const newPlacement = nextEvent(otherTab, 'shipPlacement');
+        otherTab.emit('shipPlacement', 2);
+        assert.deepEqual((await newPlacement).slice(0, 2), [[2, 12, 22, 32, 42], 'carrier']);
+
+        const home = nextEvent(otherTab, 'home');
+        otherTab.emit('home');
+        await home;
+    });
+
+    await t.test('validates fleet commands and random placement', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        await startGame(socket, 'singleplayer');
+
+        const invalidJson = nextEvent(socket, 'error');
+        socket.emit('command', '{');
+        assert.equal((await invalidJson)[0], 'Invalid JSON format');
+        const invalidFleet = nextEvent(socket, 'alert');
+        socket.emit('command', JSON.stringify({ destroyer: [0, 1] }));
+        assert.equal((await invalidFleet)[0], 'Invalid command format');
+        const placement = nextEvent(socket, 'randomresult');
+        socket.emit('command', JSON.stringify(fleet));
+        assert.deepEqual((await placement)[0], fleet);
+        const random = nextEvent(socket, 'randomresult');
+        socket.emit('random');
+        assert.equal(isValidShipPlacement((await random)[0]), true);
+
+        const home = nextEvent(socket, 'home');
+        socket.emit('home');
+        await home;
+    });
+
+    await t.test('does not change ship placement after a game starts', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner, fleet);
+        const unexpectedPlacement = subtest.mock.fn();
+        for (const event of ['selectShip', 'flip', 'randomresult', 'shipReplacement']) {
+            owner.on(event, unexpectedPlacement);
+        }
+        const barrier = nextEvent(owner, 'message', (message) => message.text === 'placement barrier');
+        owner.emit('selectShip', 'carrier');
+        owner.emit('flip');
+        owner.emit('random');
+        owner.emit('shipReplacement', 'carrier', 0);
+        owner.emit('command', JSON.stringify({ ...fleet, destroyer: [50, 51] }));
+        owner.emit('message', 'placement barrier');
+        await barrier;
+        assert.equal(unexpectedPlacement.mock.callCount(), 0);
+
+        const restored = nextEvent(otherTab, 'restoreGame');
+        otherTab.emit('reconnectGame');
+        const [player] = await restored;
+        assert.deepEqual(player.shipLoc, fleet);
+        assert.equal(player.activeShip, null);
+        const home = nextEvent(otherTab, 'home');
+        otherTab.emit('home');
         await home;
     });
 
