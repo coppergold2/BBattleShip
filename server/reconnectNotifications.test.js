@@ -842,6 +842,71 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await nextHome;
     });
 
+    await t.test('removes a deliberately disconnected player from a shared waiting room', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        const [opponent] = await connectTabs(subtest, makeUser());
+        await startGame(owner, 'multiplayer');
+        const roomCode = user.currGameRoom;
+        await startGame(opponent, 'multiplayer');
+
+        let notifySaved;
+        const saved = new Promise((resolve) => { notifySaved = resolve; });
+        user.save = async () => { notifySaved(); return user; };
+        const dismissed = nextEvent(otherTab, 'reconnectDismissed');
+        const opponentNotice = nextEvent(opponent, 'info', (message) => message.includes('has left'));
+        owner.disconnect();
+        assert.deepEqual((await dismissed)[0], { roomCode });
+        await Promise.all([opponentNotice, saved]);
+        assert.equal(user.currGameRoom, null);
+        const unavailable = nextEvent(otherTab, 'reconnectUnavailable');
+        otherTab.emit('reconnectGame');
+        await unavailable;
+
+        const replacement = makeUser();
+        const [replacementTab] = await connectTabs(subtest, replacement);
+        await startGame(replacementTab, 'multiplayer');
+        assert.equal(replacement.currGameRoom, roomCode);
+        for (const socket of [replacementTab, opponent]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('restores a multiplayer waiting room after an unexpected disconnect', async (subtest) => {
+        const firstUser = makeUser();
+        const [first, otherTab] = await connectTabs(subtest, firstUser, 2);
+        const [second] = await connectTabs(subtest, makeUser());
+        await startGame(first, 'multiplayer');
+        await startGame(second, 'multiplayer');
+        await placeFleet(first);
+
+        const available = nextEvent(otherTab, 'reconnectAvailable');
+        const opponentNotice = nextEvent(second, 'info', (message) => message === 'Your opponent disconnected while the room was waiting.');
+        first.io.engine.close();
+        assert.deepEqual((await available)[0], {
+            activeElsewhere: false,
+            roomCode: firstUser.currGameRoom,
+            finished: false
+        });
+        await opponentNotice;
+
+        const restored = nextEvent(otherTab, 'restoreWaitingRoom');
+        const opponentReconnected = nextEvent(second, 'opponentReconnected');
+        otherTab.emit('reconnectGame');
+        const [waiting] = await restored;
+        assert.equal(waiting.player.numPlaceShip, 5);
+        assert.equal(waiting.opponentConnected, true);
+        await opponentReconnected;
+
+        for (const socket of [otherTab, second]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+    });
+
     await t.test('leaving a shared waiting room preserves the other player and matchmaking', async (subtest) => {
         const firstUser = makeUser();
         const secondUser = makeUser();
@@ -902,6 +967,28 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
             await unavailable;
         });
     }
+
+    await t.test('restores a finished single-player game after an unexpected disconnect', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner);
+        await finishSinglePlayer(owner, otherTab);
+
+        const available = nextEvent(otherTab, 'reconnectAvailable');
+        owner.io.engine.close();
+        assert.deepEqual((await available)[0], {
+            activeElsewhere: false,
+            roomCode: user.currGameRoom,
+            finished: true
+        });
+        const restored = nextEvent(otherTab, 'restoreFinishedGame');
+        otherTab.emit('reconnectGame');
+        assert.match((await restored)[0].resultMessage, /won/);
+        const home = nextEvent(otherTab, 'home');
+        otherTab.emit('home');
+        await home;
+    });
 
     await t.test('replaying a finished single-player game updates other tabs and restores placement', async (subtest) => {
         const user = makeUser();

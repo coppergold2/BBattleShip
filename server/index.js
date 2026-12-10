@@ -21,6 +21,7 @@ const registerGameStartHandlers = require('./socket/gameStart');
 const registerGameRequestHandlers = require('./socket/gameRequest');
 const registerAttackHandler = require('./socket/attack');
 const registerGameExitHandlers = require('./socket/gameExit');
+const registerDisconnectHandler = require('./socket/disconnect');
 const handleGameEndDB = require('./services/gameResult');
 const { getUnhitShipLocations } = require('./services/shipReveal');
 const {
@@ -1264,136 +1265,22 @@ io.on('connection', async (socket) => {
         const chatMessage = addMessage(gameRoom, createPlayerMessage(gameRoom.players[userId].userName, message));
         io.to(gameRoom.roomCode).emit("message", chatMessage)
     });
-    socket.on('disconnect', async (reason) => {  // now it is using oquit of the opponent on the server side to subtract connected clients
-        const forceDisconnect = reason == "server namespace disconnect" ||
-            reason == "client namespace disconnect" ||
-            reason == "server shutting down";
-
-        const ownsGameRoomSocket = userId != null && gameRoom != null &&
-            gameRooms[gameRoom.roomCode] === gameRoom &&
-            gameRoom.players[userId] != null &&
-            !gameRoom.players[userId].disconnecting &&
-            gameRoom.players[userId].socketId === socket.id;
-        if (ownsGameRoomSocket) {
-            const opponent = gameRoom.players[userId].opponent;
-            if (forceDisconnect && !gameRoom.start) {
-                gameRoom.players[userId].disconnecting = true;
-                const userIds = gameRoom.status === 'finished'
-                    ? [userId]
-                    : !gameRoom.isSinglePlayer && gameRoom.players[opponent] &&
-                    gameRoom.players[opponent].connected
-                    ? [userId]
-                    : Object.keys(gameRoom.players);
-                notifyReconnectDismissed(userIds, gameRoom.roomCode);
-            }
-            if (gameRoom.isSinglePlayer && gameRoom.start == false) {
-                if (forceDisconnect) {
-                    const user = await User.findById(userId)
-                    user.currGameRoom = null;
-                    await user.save();
-                    deleteGameRoom(gameRoom.roomCode);
-                } else {
-                    gameRoom.players[userId].connected = false;
-                    gameRoom.players[userId].disconnectedAt = Date.now();
-                }
-            }
-            else if (gameRoom.isSinglePlayer && gameRoom.start == true) {
-                if (gameRoom.players[userId].connected == true) {
-                    gameRoom.players[userId].connected = false;
-                    gameRoom.players[userId].disconnectedAt = Date.now();
-                    addMessage(gameRoom, createSystemMessage(`Player ${gameRoom.players[userId].userName} disconnected`));
-                }
-            }
-            else if (gameRoom.isSinglePlayer == false && gameRoom.start == false) {
-                if (forceDisconnect) {
-                    if (gameRoom.status === 'finished') {
-                        const player = gameRoom.players[userId];
-                        player.connected = false;
-                        player.disconnectedAt = null;
-                        player.disconnecting = false;
-                        player.reconnectDisabled = true;
-                        player.socketId = null;
-                        notifyFinishedGameAvailable(gameRoom);
-                        scheduleFinishedRoomExpiry(gameRoom);
-                        await cleanupFinishedRoomIfUnused(gameRoom);
-                    } else if (opponent && gameRoom.players[opponent] && gameRoom.players[opponent].connected == true) {
-                        gameRoom.players[opponent].opponent = null;
-                        const message = `Your opponent ${gameRoom.players[userId].userName} has left`
-                        io.to(gameRoom.players[opponent].socketId).emit("info", message)
-                        const chatMessage = addMessage(gameRoom, createSystemMessage(`Player ${gameRoom.players[userId].userName} has left`));
-                        io.to(gameRoom.players[opponent].socketId).emit("message", chatMessage)
-                        delete gameRoom.players[userId]
-                    } else {
-                        deleteGameRoom(gameRoom.roomCode);
-                    }
-                    const user = await User.findById(userId)
-                    user.currGameRoom = null;
-                    await user.save();
-                }
-                else {
-                    gameRoom.players[userId].connected = false;
-                    gameRoom.players[userId].disconnectedAt = Date.now();
-                    if (opponent && gameRoom.players[opponent].connected &&
-                        gameRoom.players[opponent].socketId) {
-                        const message = addMessage(gameRoom, createSystemMessage(`Player ${gameRoom.players[userId].userName} disconnected`));
-                        io.to(gameRoom.players[opponent].socketId).emit("info", "Your opponent disconnected while the room was waiting.");
-                        io.to(gameRoom.players[opponent].socketId).emit("message", message);
-                    }
-                }
-            }
-            else if (gameRoom.isSinglePlayer == false && gameRoom.start == true) {
-                if (gameRoom.players[userId].connected == true) {
-                    gameRoom.players[userId].connected = false;
-                    gameRoom.players[userId].disconnectedAt = Date.now();
-                    const chatMessage = addMessage(gameRoom, createSystemMessage(`Player ${gameRoom.players[userId].userName} disconnected`));
-                    if (gameRoom.players[opponent].connected == true) {
-                        const message = `Your opponent, ${gameRoom.players[userId].userName}, has been disconnected. You can wait up to five minutes for them to return, or you can quit now and claim the win.`;
-                        io.to(gameRoom.players[opponent].socketId).emit("info", message)
-                        io.to(gameRoom.players[opponent].socketId).emit("opponentDisconnected");
-                        io.to(gameRoom.players[opponent].socketId).emit("message", chatMessage)
-                    }
-                    else {
-                        gameRoom.firstDisconnect = opponent;
-                    }
-                }
-            }
-        }
-        const remainingRoom = gameRoom && gameRooms[gameRoom.roomCode];
-        const disconnectedPlayer = remainingRoom && remainingRoom.players[userId];
-        const isWaitingRoom = remainingRoom && !remainingRoom.start && remainingRoom.status === 'waiting';
-        const isInProgress = remainingRoom && remainingRoom.start &&
-            remainingRoom.status === 'in_progress' && disconnectedPlayer && disconnectedPlayer.opponent;
-        const isFinished = remainingRoom && !remainingRoom.start &&
-            remainingRoom.status === 'finished' && remainingRoom.savedGame &&
-            disconnectedPlayer && disconnectedPlayer.opponent &&
-            !remainingRoom.reconnectDisabled &&
-            !disconnectedPlayer.reconnectDisabled;
-        if (ownsGameRoomSocket && disconnectedPlayer && !disconnectedPlayer.connected &&
-            disconnectedPlayer.disconnectedAt != null &&
-            (isWaitingRoom || isInProgress || isFinished)) {
-            scheduleReconnectExpiry(gameRoom);
-            if (Date.now() - disconnectedPlayer.disconnectedAt <= RECONNECT_GRACE_PERIOD_MS) {
-                for (const candidate of io.sockets.sockets.values()) {
-                    if (candidate.userId === userId && candidate.id !== socket.id) {
-                        candidate.emit("reconnectAvailable", {
-                            activeElsewhere: false,
-                            roomCode: gameRoom.roomCode,
-                            finished: Boolean(isFinished)
-                        });
-                    }
-                }
-            }
-        }
-        const sockets = userSockets.get(userId);
-        if (sockets) {
-            sockets.delete(socket.id);
-            if (sockets.size === 0) {
-                userSockets.delete(userId); // Optional: cleanup if no sockets remain
-                io.emit("userCountUpdate", userSockets.size)
-            }
-        }
-
-    })
+    registerDisconnectHandler({
+        socket,
+        userId,
+        io,
+        gameRooms,
+        userSockets,
+        getGameRoom: () => gameRoom,
+        reconnectGracePeriodMs: RECONNECT_GRACE_PERIOD_MS,
+        addMessage,
+        notifyReconnectDismissed,
+        deleteGameRoom,
+        notifyFinishedGameAvailable,
+        scheduleFinishedRoomExpiry,
+        cleanupFinishedRoomIfUnused,
+        scheduleReconnectExpiry
+    });
 
     registerGameExitHandlers({
         socket,
