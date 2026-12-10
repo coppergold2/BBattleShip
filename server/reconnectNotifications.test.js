@@ -355,6 +355,53 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         assert.equal(secondUser.currGameRoom, null);
     });
 
+    await t.test('starts multiplayer only when both fleets are ready', async (subtest) => {
+        const firstUser = makeUser();
+        const secondUser = makeUser();
+        const [first] = await connectTabs(subtest, firstUser);
+        const [second] = await connectTabs(subtest, secondUser);
+        await startGame(first, 'multiplayer');
+        const missingShips = nextEvent(first, 'not enough ship');
+        first.emit('start');
+        assert.match((await missingShips)[0], /place all your ship/i);
+        await placeFleet(first);
+        const waiting = nextEvent(first, 'info');
+        first.emit('start');
+        assert.equal((await waiting)[0], 'Waiting for a player to join');
+
+        await startGame(second, 'multiplayer');
+        const notReady = nextEvent(first, 'info');
+        first.emit('start');
+        assert.equal((await notReady)[0], 'Your opponent is not ready yet, please wait');
+        await placeFleet(second);
+        const started = nextEvent(first, 'start');
+        const firstTurn = nextEvent(first, 'turn');
+        const opponentStart = nextEvent(second, 'ostart');
+        first.emit('start');
+        await Promise.all([started, firstTurn, opponentStart]);
+        const shipMessage = nextEvent(second, 'message', (message) => message.type === 'system' &&
+            message.text.includes('Your ship locations are shown below'));
+        second.emit('ostart');
+        assert.ok((await shipMessage)[0].text.includes(JSON.stringify(fleet)));
+
+        const unexpectedRestart = subtest.mock.fn();
+        first.on('restartGame', unexpectedRestart);
+        const barrier = nextEvent(first, 'message', (message) => message.text === 'restart barrier');
+        first.emit('restartSinglePlayer');
+        first.emit('message', 'restart barrier');
+        await barrier;
+        assert.equal(unexpectedRestart.mock.callCount(), 0);
+        const hit = nextEvent(first, 'hit');
+        first.emit('attack', 0);
+        assert.deepEqual((await hit).slice(0, 2), [0, 1]);
+
+        for (const socket of [first, second]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+    });
+
     await t.test('validates attacks and enforces multiplayer turns while retaining turns on hits', async (subtest) => {
         const firstUser = makeUser();
         const secondUser = makeUser();
@@ -719,6 +766,19 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const [waiting] = await restored;
         assert.equal(waiting.isSinglePlayer, true);
         assert.equal(waiting.player.id, user._id);
+        assert.equal(waiting.player.numHits, 0);
+        assert.equal(waiting.player.numMisses, 0);
+        assert.equal(waiting.player.numDestroyShip, 0);
+        assert.deepEqual(waiting.player.allHitLocations, []);
+        const shipCells = Object.values(waiting.player.shipLoc).flat();
+        assert.equal(shipCells.length, 17);
+        assert.deepEqual(
+            waiting.player.board.map((cell, index) => cell === 1 ? index : null).filter((index) => index !== null),
+            [...shipCells].sort((a, b) => a - b)
+        );
+        const started = nextEvent(otherTab, 'start');
+        otherTab.emit('start');
+        await started;
         const home = nextEvent(otherTab, 'home');
         otherTab.emit('home');
         await home;

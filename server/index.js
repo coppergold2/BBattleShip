@@ -6,7 +6,6 @@ const http = require('http');
 const socketIo = require('socket.io');
 const mongoose = require('mongoose');
 const User = require('./models/User');
-const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const cookie = require('cookie');
 const {
@@ -14,10 +13,11 @@ const {
     selectExpiredPlayer
 } = require('./services/reconnectExpiryPolicy');
 const { isFinishedPlayerReconnectable } = require('./services/finishedReconnectPolicy');
-const { createGameSession, Player, Computer } = require('./services/gameSession');
+const { createGameSession, Player } = require('./services/gameSession');
 const createRoomLifecycle = require('./services/roomLifecycle');
 const createCombatHandlers = require('./services/combat');
 const registerShipPlacementHandlers = require('./socket/shipPlacement');
+const registerGameStartHandlers = require('./socket/gameStart');
 const handleGameEndDB = require('./services/gameResult');
 const { getQuitOutcome } = require('./services/quitOutcome');
 const { getUnhitShipLocations } = require('./services/shipReveal');
@@ -577,16 +577,6 @@ const randomBoatPlacement = (roomCode, user) => {
         gameRoom.players[user].shipLoc[ship] = result;
         result.forEach((pos) => { gameRoom.players[user].board[pos] = 1 })
     }
-}
-
-function generateRandomString(length) {
-    let array = new Uint8Array(length);
-    crypto.randomFillSync(array);
-    let result = '';
-    for (let i = 0; i < array.length; i++) {
-        result += (array[i] % 36).toString(36);
-    }
-    return result;
 }
 
 // Search for a room waiting for a second player
@@ -1350,98 +1340,17 @@ io.on('connection', async (socket) => {
         isRoomWaiting,
         randomBoatPlacement
     });
-    socket.on("start", () => {
-        if (isRoomExpiring() || !isRoomWaiting()) return;
-        if (gameRoom.isSinglePlayer == true && gameRoom.start == false) {
-            if (gameRoom.players[userId].numPlaceShip == 5) {
-                const opponent = generateRandomString(10);
-                gameRoom.players[opponent] = new Computer(opponent);
-                gameRoom.players[userId].opponent = opponent;
-                gameRoom.turn = userId;
-                randomBoatPlacement(gameRoom.roomCode, opponent);
-                gameRoom.start = true;
-                gameRoom.status = 'in_progress';
-                socket.emit("start");
-                socket.emit("turn");
-                socket.emit("message", timestampMessage(createShipLocationMessage(gameRoom.players[userId].shipLoc)));
-                gameRoom.gameStartTime = new Date();
-            } else {
-                socket.emit("not enough ship", "Please place all your ship before starting");
-            }
-        }
-        else if (gameRoom.isSinglePlayer == false && gameRoom.start == false && gameRoom.status == 'waiting') {
-            const opponent = gameRoom.players[userId].opponent;
-            if (gameRoom.players[userId].numPlaceShip != 5) {
-                socket.emit("not enough ship", "Please place all your ship before starting")
-            }
-            else if (opponent == null) {
-                socket.emit("info", "Waiting for a player to join");
-            }
-            else if (opponent != null && gameRoom.players[opponent].numPlaceShip != 5) {
-                socket.emit("info", "Your opponent is not ready yet, please wait");
-            }
-            else if (opponent != null && gameRoom.players[opponent].numPlaceShip == 5) {
-                gameRoom.start = true;
-                gameRoom.status = 'in_progress'
-                gameRoom.gameStartTime = new Date();
-                socket.emit("start");
-                socket.emit("message", timestampMessage(createShipLocationMessage(gameRoom.players[userId].shipLoc)));
-                io.to(gameRoom.players[opponent].socketId).emit("ostart");
-                io.to(gameRoom.players[opponent].socketId).emit("info", "Game has started, it's your opponent's turn")
-                socket.emit("turn");
-                gameRoom.turn = userId;
-            }
-
-        }
-        //gameStartTime = new Date();
-    })
-    socket.on("restartSinglePlayer", () => {
-        if (!isRoomMember() || isRoomExpiring() || !gameRoom.isSinglePlayer) {
-            return;
-        }
-
-        const player = gameRoom.players[userId];
-        for (const playerId of Object.keys(gameRoom.players)) {
-            if (playerId !== userId) {
-                delete gameRoom.players[playerId];
-            }
-        }
-
-        player.board = Array(100).fill(0);
-        for (const shipPositions of Object.values(player.shipLoc)) {
-            shipPositions.forEach((position) => {
-                player.board[position] = 1;
-            });
-        }
-        player.numDestroyShip = 0;
-        player.numHits = 0;
-        player.numMisses = 0;
-        player.allHitLocations = [];
-        player.activeShip = null;
-        player.numPlaceShip = 5;
-
-        player.opponent = null;
-        gameRoom.start = false;
-        gameRoom.status = 'waiting';
-        gameRoom.turn = userId;
-        gameRoom.messages = [];
-        gameRoom.gameStartTime = null;
-        gameRoom.gameEndPromise = null;
-        gameRoom.savedGame = null;
-
-        notifyOtherSocketsGameClaimed(gameRoom.roomCode);
-        socket.emit("restartGame");
-        socket.emit("message", timestampMessage(createShipLocationMessage(player.shipLoc)));
+    registerGameStartHandlers({
+        socket,
+        userId,
+        getGameRoom: () => gameRoom,
+        isRoomMember,
+        isRoomExpiring,
+        isRoomWaiting,
+        randomBoatPlacement,
+        notifyOtherSocketsGameClaimed,
+        io
     });
-    socket.on("ostart", () => {
-        if (isRoomExpiring()) return;
-        if (!isRoomMember()) {
-            socket.emit("alert", "Join a game before requesting ship locations.");
-            return;
-        }
-        //gameRoom.players[userId].messages.push({ [gameRoom.players[userId].userName] :  JSON.stringify(gameRoom.players[userId].shipLoc) });
-        socket.emit("message", timestampMessage(createShipLocationMessage(gameRoom.players[userId].shipLoc)))
-    })
     socket.on("attack", async (pos) => {
         if (isRoomMember() && gameRoom.start && gameRoom.status === 'in_progress' && !isRoomExpiring() && !gameRoom.gameEndPromise) {
             if (!Number.isInteger(pos) || pos < 0 || pos >= width * width) {
