@@ -355,6 +355,65 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         assert.equal(secondUser.currGameRoom, null);
     });
 
+    await t.test('validates game requests and serializes simultaneous requests across tabs', async (subtest) => {
+        const user = makeUser();
+        const [first, second] = await connectTabs(subtest, user, 2);
+        const invalid = nextEvent(first, 'startGameError');
+        first.emit('requestGameStart', 'invalid');
+        assert.equal((await invalid)[0], 'Please choose a valid game mode.');
+        const stale = nextEvent(first, 'startGameError');
+        first.emit('abandonGameAndStart', { mode: 'singleplayer', roomCode: 'STALE' });
+        assert.equal((await stale)[0], 'Your previous game has already changed. Please try again.');
+
+        let releaseSave;
+        let saveStarted;
+        const saving = new Promise((resolve) => { saveStarted = resolve; });
+        const saveGate = new Promise((resolve) => { releaseSave = resolve; });
+        user.save = async function () {
+            saveStarted();
+            await saveGate;
+            return this;
+        };
+        try {
+            const started = nextEvent(first, 'singleplayer');
+            first.emit('requestGameStart', 'singleplayer');
+            await saving;
+            const busy = nextEvent(second, 'startGameError');
+            second.emit('requestGameStart', 'multiplayer');
+            assert.equal((await busy)[0], 'A game request is already being processed. Please wait.');
+            releaseSave();
+            await started;
+            const confirmation = nextEvent(second, 'gameStartConfirmationRequired');
+            second.emit('requestGameStart', 'multiplayer');
+            const [details] = await confirmation;
+            assert.equal(details.roomCode, user.currGameRoom);
+            assert.equal(details.activeElsewhere, true);
+            assert.equal(details.inProgress, false);
+            const home = nextEvent(first, 'home');
+            first.emit('home');
+            await home;
+        } finally {
+            releaseSave();
+        }
+    });
+
+    await t.test('releases the game-request lock after a database error', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        user.currGameRoom = 'MISSING';
+        user.save = async () => { throw new Error('test save failure'); };
+        subtest.mock.method(console, 'error', () => {});
+
+        const failed = nextEvent(socket, 'startGameError');
+        socket.emit('requestGameStart', 'singleplayer');
+        assert.equal((await failed)[0], 'The game could not be started. Please try again.');
+        user.save = async function () { return this; };
+        await startGame(socket, 'singleplayer');
+        const home = nextEvent(socket, 'home');
+        socket.emit('home');
+        await home;
+    });
+
     await t.test('starts multiplayer only when both fleets are ready', async (subtest) => {
         const firstUser = makeUser();
         const secondUser = makeUser();
