@@ -1,6 +1,6 @@
 /* Board and ship graphics do not expose semantic selectors; these tests verify their rendered classes. */
 /* eslint-disable testing-library/no-container, testing-library/no-node-access */
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import packageJson from '../package.json';
@@ -373,16 +373,23 @@ test('offers a reconnect action when a disconnected game is available', async ()
   expect(socketInstance.emit).toHaveBeenLastCalledWith('requestGameStart', 'singleplayer');
 
   socketInstance.connected = true;
-  act(() => {
-    handlerFor('gameStartConfirmationRequired')({
-      mode: 'singleplayer',
-      roomCode: 'previous-room',
-      activeElsewhere: true,
-      inProgress: true,
-    });
-  });
+  const confirmation = {
+    mode: 'singleplayer',
+    roomCode: 'previous-room',
+    activeElsewhere: true,
+    inProgress: true,
+  };
+  act(() => handlerFor('gameStartConfirmationRequired')(confirmation));
   expect(screen.getByRole('dialog')).toHaveTextContent('Your game is still active in another tab.');
-  expect(screen.getByRole('button', { name: 'Keep previous game' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Keep previous game' })).toHaveFocus();
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(socketInstance.emit).not.toHaveBeenCalledWith('abandonGameAndStart', expect.anything());
+  act(() => handlerFor('gameStartConfirmationRequired')(confirmation));
+  fireEvent.click(screen.getByRole('dialog'));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(socketInstance.emit).not.toHaveBeenCalledWith('abandonGameAndStart', expect.anything());
+  act(() => handlerFor('gameStartConfirmationRequired')(confirmation));
   await userEvent.click(screen.getByRole('button', { name: 'Abandon & start single-player' }));
   expect(socketInstance.emit).toHaveBeenLastCalledWith('abandonGameAndStart', {
     mode: 'singleplayer',
