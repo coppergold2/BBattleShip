@@ -23,10 +23,9 @@ const registerGameExitHandlers = require('./socket/gameExit');
 const registerDisconnectHandler = require('./socket/disconnect');
 const createRestoreCurrentRoom = require('./socket/restoreGame');
 const registerReconnectHandlers = require('./socket/reconnect');
-const handleGameEndDB = require('./services/gameResult');
-const { getUnhitShipLocations } = require('./services/shipReveal');
+const createAbandonExistingGame = require('./socket/abandonGame');
 const {
-    MAX_CHAT_LENGTH, timestampMessage, createPlayerMessage, createSystemMessage,
+    MAX_CHAT_LENGTH, timestampMessage, createPlayerMessage,
     isValidChatMessage
 } = require('./services/chatMessages');
 const { EMAIL_COLLATION } = require('./services/authPolicy');
@@ -744,144 +743,23 @@ io.on('connection', async (socket) => {
         emitLoginRestore,
         reconnectGracePeriodMs: RECONNECT_GRACE_PERIOD_MS
     });
-    const abandonExistingGame = async (
-        user,
-        currentRoom,
-        player,
-        targetUserId = userId,
-        expectedDisconnectedAt = null,
-        isReconnectExpiry = false
-    ) => {
-        if (player.disconnecting ||
-            (currentRoom.reconnectExpiryInProgress && !isReconnectExpiry) ||
-            (expectedDisconnectedAt != null && (player.connected ||
-                player.disconnectedAt !== expectedDisconnectedAt ||
-                Date.now() - expectedDisconnectedAt < RECONNECT_GRACE_PERIOD_MS))) {
-            return false;
-        }
-        player.disconnecting = true;
-        clearReconnectExpiryTimer(currentRoom.roomCode);
-
-        const previousSocket = player.socketId
-            ? io.sockets.sockets.get(player.socketId)
-            : null;
-        const opponentId = player.opponent;
-        const opponent = opponentId && currentRoom.players[opponentId];
-        if (currentRoom.status === 'finished') {
-            notifyReconnectDismissed([targetUserId], currentRoom.roomCode);
-        } else if (!(currentRoom.start && opponent)) {
-            const opponentSocketIsConnected = opponent && opponent.connected &&
-                opponent.socketId && io.sockets.sockets.has(opponent.socketId);
-            const userIds = opponent && !opponentSocketIsConnected
-                ? Object.keys(currentRoom.players)
-                : [targetUserId];
-            notifyReconnectDismissed(userIds, currentRoom.roomCode);
-        }
-
-        if (previousSocket && previousSocket.id !== socket.id) {
-            previousSocket.emit("gameTakenOver");
-            previousSocket.disconnect(true);
-        } else if (previousSocket === socket) {
-            socket.leave(currentRoom.roomCode);
-            socket.data.roomCode = null;
-            gameRoom = null;
-        }
-
-        try {
-            const currentUser = user || await User.findById(targetUserId);
-            if (!currentUser) {
-                throw new Error(`Cannot abandon game for missing user ${targetUserId}`);
-            }
-
-            if (expectedDisconnectedAt != null) {
-                const isStillExpired = gameRooms[currentRoom.roomCode] === currentRoom &&
-                    currentRoom.players[targetUserId] === player &&
-                    !player.connected &&
-                    player.disconnectedAt === expectedDisconnectedAt &&
-                    Date.now() - expectedDisconnectedAt >= RECONNECT_GRACE_PERIOD_MS &&
-                    ((!currentRoom.start && currentRoom.status === 'waiting') ||
-                        (currentRoom.start && currentRoom.status === 'in_progress'));
-                if (!isStillExpired) {
-                    if (gameRooms[currentRoom.roomCode] === currentRoom &&
-                        currentRoom.players[targetUserId] === player) {
-                        player.disconnecting = false;
-                    }
-                    return false;
-                }
-            }
-
-            if (currentRoom.start && opponent) {
-                await handleGameEndDB(gameRooms, opponentId, targetUserId, "Quit", currentRoom.roomCode);
-                currentRoom.start = false;
-                currentRoom.status = 'finished';
-                currentRoom.firstDisconnect = null;
-
-                if (!currentRoom.isSinglePlayer) {
-                    const message = addMessage(currentRoom, createSystemMessage(`Player ${player.userName} quit the game.`));
-                    if (opponent.socketId && io.sockets.sockets.has(opponent.socketId)) {
-                        io.to(opponent.socketId).emit("oquit",
-                            `Your opponent ${player.userName} has quit, you have won!`,
-                            await findLast10GamesForUser(opponentId),
-                            await calculateWinRate(opponentId),
-                            getUnhitShipLocations(opponent.allHitLocations, player.shipLoc));
-                        io.to(opponent.socketId).emit("message", message);
-                    }
-                    player.connected = false;
-                    player.disconnectedAt = null;
-                    player.disconnecting = false;
-                    player.reconnectDisabled = true;
-                    player.socketId = null;
-                    notifyReconnectDismissed([targetUserId], currentRoom.roomCode);
-                    notifyFinishedGameAvailable(currentRoom);
-                    scheduleFinishedRoomExpiry(currentRoom);
-                } else {
-                    clearReconnectExpiryTimer(currentRoom.roomCode);
-                    deleteGameRoom(currentRoom.roomCode);
-                }
-            } else if (!currentRoom.start && currentRoom.status === 'finished' &&
-                !currentRoom.isSinglePlayer && opponent) {
-                if (opponent.socketId && io.sockets.sockets.has(opponent.socketId)) {
-                    io.to(opponent.socketId).emit("info", `Your opponent ${player.userName} left`);
-                }
-                player.connected = false;
-                player.disconnectedAt = null;
-                player.disconnecting = false;
-                player.reconnectDisabled = true;
-                player.socketId = null;
-                notifyFinishedGameAvailable(currentRoom);
-                scheduleFinishedRoomExpiry(currentRoom);
-            } else if (!currentRoom.isSinglePlayer && opponent) {
-                if (opponent.socketId && io.sockets.sockets.has(opponent.socketId)) {
-                    const message = addMessage(currentRoom, createSystemMessage(`Player ${player.userName} left the game room.`));
-                    io.to(opponent.socketId).emit("info", `Your opponent ${player.userName} left`);
-                    io.to(opponent.socketId).emit("message", message);
-                    opponent.opponent = null;
-                    delete currentRoom.players[targetUserId];
-                } else {
-                    deleteGameRoom(currentRoom.roomCode);
-                }
-            } else {
-                deleteGameRoom(currentRoom.roomCode);
-            }
-
-            currentUser.currGameRoom = null;
-            await currentUser.save();
-            await cleanupFinishedRoomIfUnused(currentRoom);
-            rescheduleRoomReconnectExpiry(currentRoom);
-            return true;
-        } catch (error) {
-            if (gameRooms[currentRoom.roomCode] === currentRoom &&
-                currentRoom.players[targetUserId] === player) {
-                player.disconnecting = false;
-                player.connected = false;
-                player.disconnectedAt = expectedDisconnectedAt ?? Date.now();
-                if (!isReconnectExpiry) {
-                    scheduleReconnectExpiry(currentRoom, 15000);
-                }
-            }
-            throw error;
-        }
-    };
+    const abandonExistingGame = createAbandonExistingGame({
+        socket,
+        userId,
+        io,
+        gameRooms,
+        setGameRoom: (room) => { gameRoom = room; },
+        reconnectGracePeriodMs: RECONNECT_GRACE_PERIOD_MS,
+        clearReconnectExpiryTimer,
+        notifyReconnectDismissed,
+        deleteGameRoom,
+        notifyFinishedGameAvailable,
+        scheduleFinishedRoomExpiry,
+        cleanupFinishedRoomIfUnused,
+        rescheduleRoomReconnectExpiry,
+        scheduleReconnectExpiry: (room, delay) => scheduleReconnectExpiry(room, delay),
+        addMessage
+    });
 
     scheduleReconnectExpiry = (currentRoom, retryDelayMs = 0) => {
         clearReconnectExpiryTimer(currentRoom.roomCode);

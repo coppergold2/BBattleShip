@@ -914,6 +914,50 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         });
     }
 
+    await t.test('starting a new game forfeits the existing multiplayer match', async (subtest) => {
+        const quitter = makeUser();
+        const winner = makeUser();
+        const [quitterTab] = await connectTabs(subtest, quitter);
+        const [winnerTab, winnerOtherTab] = await connectTabs(subtest, winner, 2);
+        await startGame(quitterTab, 'multiplayer');
+        await startGame(winnerTab, 'multiplayer');
+        await placeFleet(quitterTab);
+        await placeFleet(winnerTab);
+        const started = nextEvent(quitterTab, 'start');
+        quitterTab.emit('start');
+        await started;
+
+        const confirmation = nextEvent(quitterTab, 'gameStartConfirmationRequired');
+        quitterTab.emit('requestGameStart', 'singleplayer');
+        const [details] = await confirmation;
+        assert.equal(details.inProgress, true);
+        let savedGame;
+        saveGame = async (game) => { savedGame = game; return game; };
+        try {
+            const quit = nextEvent(winnerTab, 'oquit');
+            const finished = nextEvent(winnerOtherTab, 'reconnectAvailable');
+            const newGame = nextEvent(quitterTab, 'singleplayer');
+            quitterTab.emit('abandonGameAndStart', { mode: 'singleplayer', roomCode: details.roomCode });
+            await Promise.all([quit, newGame]);
+            assert.equal((await finished)[0].finished, true);
+            assert.equal(String(savedGame.winner.user), winner._id);
+            assert.equal(String(savedGame.loser.user), quitter._id);
+            assert.equal(savedGame.isCompleted, false);
+            assert.notEqual(quitter.currGameRoom, details.roomCode);
+
+            const restored = nextEvent(winnerOtherTab, 'restoreFinishedGame');
+            winnerOtherTab.emit('reconnectGame');
+            assert.match((await restored)[0].resultMessage, /won/);
+            for (const socket of [quitterTab, winnerOtherTab]) {
+                const home = nextEvent(socket, 'home');
+                socket.emit('home');
+                await home;
+            }
+        } finally {
+            saveGame = async (game) => game;
+        }
+    });
+
     await t.test('leaving an empty multiplayer room removes it from matchmaking and dismisses other tabs', async (subtest) => {
         const user = makeUser();
         const [owner, otherTab] = await connectTabs(subtest, user, 2);
