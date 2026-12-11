@@ -643,6 +643,63 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         }
     });
 
+    await t.test('restores a multiplayer board and turn after taking over from another tab', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        const [opponent] = await connectTabs(subtest, makeUser());
+        await startGame(owner, 'multiplayer');
+        await startGame(opponent, 'multiplayer');
+        await placeFleet(owner);
+        await placeFleet(opponent);
+        const started = nextEvent(owner, 'start');
+        owner.emit('start');
+        await started;
+
+        const destroyed = nextEvent(owner, 'destroy');
+        owner.emit('attack', 0);
+        owner.emit('attack', 1);
+        assert.equal((await destroyed)[0][0], 'destroyer');
+        const miss = nextEvent(owner, 'miss');
+        owner.emit('attack', 99);
+        await miss;
+        const turn = nextEvent(owner, 'turn');
+        opponent.emit('attack', 99);
+        await turn;
+
+        const login = nextEvent(otherTab, 'restoreLogin');
+        const available = nextEvent(otherTab, 'reconnectAvailable');
+        otherTab.emit('restoreLogin');
+        assert.equal((await login)[0], user._id);
+        assert.deepEqual((await available)[0], {
+            activeElsewhere: true,
+            roomCode: user.currGameRoom,
+            finished: false
+        });
+
+        const takenOver = nextEvent(owner, 'gameTakenOver');
+        const restored = nextEvent(otherTab, 'restoreGame');
+        otherTab.emit('reconnectGame');
+        const [player, isSinglePlayer, , opponentHits, opponentMisses, misses, destroyedShips, isTurn] = await restored;
+        await takenOver;
+        assert.equal(isSinglePlayer, false);
+        assert.equal(player.numHits, 2);
+        assert.deepEqual(player.allHitLocations, [0, 1]);
+        assert.equal(opponentHits, 0);
+        assert.equal(opponentMisses, 1);
+        assert.deepEqual(misses, [99]);
+        assert.deepEqual(destroyedShips, { destroyer: [0, 1] });
+        assert.equal(isTurn, true);
+        const nextHit = nextEvent(otherTab, 'hit');
+        otherTab.emit('attack', 10);
+        assert.deepEqual((await nextHit).slice(0, 2), [10, 3]);
+
+        for (const socket of [otherTab, opponent]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+    });
+
     await t.test('delivers an AI turn to the socket that takes over during a move', async (subtest) => {
         const user = makeUser();
         const [owner, otherTab] = await connectTabs(subtest, user, 2);
