@@ -6,6 +6,7 @@ import HomeConfirmationDialog from './components/HomeConfirmationDialog'
 import Login from './components/Login'
 import ReconnectBanner from './components/ReconnectBanner'
 import { createPlacementBoard, createRestoredPlayerBoard, createRestoredOpponentBoard } from './game/restoreBoards';
+import { getShipPlacementPreview } from './game/shipPlacementPreview';
 import api from './services/api';
 import { createSocket } from './services/socket';
 import packageJson from '../package.json';
@@ -123,14 +124,6 @@ const App = () => {
     });
     setAuthError("");
   };
-  const ships = {
-    'carrier': 5, //length of ship 
-    'battleship': 4,
-    'cruiser': 3,
-    'submarine': 3,
-    'destroyer': 2
-  };
-
   const revealUnhitOpponentShips = (unhitShips) => {
     if (!unhitShips) return;
 
@@ -882,47 +875,14 @@ const App = () => {
 
   const handleShipHover = (location) => {
     setShipPlacementError('');
-    const row = Math.floor(location / 10);
-    const col = location % 10;
-    const shipSize = ships[activeShip];
-    const isValidLocation = (loc) => loc >= 0 && loc < 100;
-    const isLocationOccupied = (loc) => {
-      return pbCellClass != null && pbCellClass[loc] != null && pbCellClass[loc].shipName != null;
-    };
-    let result = new Set();
-    if (isFlipped) {
-      if (row + shipSize <= 10) {
-        for (let i = 0; i < shipSize; i++) {
-          const loc = row * 10 + col + i * 10;
-          if (!isValidLocation(loc) || isLocationOccupied(loc)) {
-            result = null;
-            break;
-          }
-          result.add(loc)
-        }
-      }
-    }
-    else {
-      if (col + shipSize <= 10) {
-        for (let i = 0; i < shipSize; i++) {
-          const loc = row * 10 + col + i;
-
-          if (!isValidLocation(loc) || isLocationOccupied(loc)) {
-            result = null;
-            break;
-          }
-          result.add(loc)
-        }
-      }
-    }
-    if (result != null && result.size !== 0) {
-      setShipPlacementValid(true);
-      setShipLocHover(result);
-    }
-    else {
-      setShipPlacementValid(false);
-      setShipLocHover(new Set([location]));
-    }
+    const preview = getShipPlacementPreview({
+      location,
+      shipName: activeShip,
+      isFlipped,
+      playerBoard: pbCellClass,
+    });
+    setShipPlacementValid(preview.isValid);
+    setShipLocHover(preview.cells);
   }
   const handleFlipBoat = () => {
     socket.current.emit("flip")
