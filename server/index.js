@@ -12,7 +12,6 @@ const {
     getReconnectExpiryAt,
     selectExpiredPlayer
 } = require('./services/reconnectExpiryPolicy');
-const { isFinishedPlayerReconnectable } = require('./services/finishedReconnectPolicy');
 const { Player } = require('./services/gameSession');
 const createRoomLifecycle = require('./services/roomLifecycle');
 const createCombatHandlers = require('./services/combat');
@@ -23,6 +22,7 @@ const registerAttackHandler = require('./socket/attack');
 const registerGameExitHandlers = require('./socket/gameExit');
 const registerDisconnectHandler = require('./socket/disconnect');
 const createRestoreCurrentRoom = require('./socket/restoreGame');
+const registerReconnectHandlers = require('./socket/reconnect');
 const handleGameEndDB = require('./services/gameResult');
 const { getUnhitShipLocations } = require('./services/shipReveal');
 const {
@@ -735,87 +735,15 @@ io.on('connection', async (socket) => {
             await User.updateOne({ _id: userId }, { $set: { lastSeen: new Date() } });
         }
     });
-    socket.on("restoreLogin", async () => {
-        const restoreResult = await restoreCurrentRoom({ claim: false });
-        if (restoreResult.pendingSocketId) {
-            const isStillOwnedByOtherTab = () => {
-                const currentRoom = gameRooms[restoreResult.roomCode];
-                const player = currentRoom && currentRoom.players[userId];
-                const isWaiting = currentRoom && !currentRoom.start && currentRoom.status === 'waiting';
-                const isInProgress = currentRoom && currentRoom.start &&
-                    currentRoom.status === 'in_progress' && player && player.opponent &&
-                    currentRoom.players[player.opponent];
-                const isFinished = currentRoom && !currentRoom.start &&
-                    currentRoom.status === 'finished' && currentRoom.savedGame &&
-                    !currentRoom.reconnectDisabled &&
-                    player && player.opponent && currentRoom.players[player.opponent];
-                return Boolean(player && !player.disconnecting && player.connected &&
-                    !player.reconnectDisabled && !player.reconnectExpired &&
-                    player.socketId === restoreResult.pendingSocketId &&
-                    io.sockets.sockets.has(restoreResult.pendingSocketId) &&
-                    (isWaiting || isInProgress || isFinished));
-            };
-            await emitLoginRestore(
-                "Select Your Mode",
-                isStillOwnedByOtherTab
-            );
-            if (isStillOwnedByOtherTab()) {
-                const ownedRoom = gameRooms[restoreResult.roomCode];
-                socket.emit("reconnectAvailable", {
-                    activeElsewhere: true,
-                    roomCode: restoreResult.roomCode,
-                    finished: Boolean(ownedRoom && ownedRoom.status === 'finished')
-                });
-            }
-            return;
-        }
-
-        if (restoreResult.available) {
-            const isStillAvailable = () => {
-                const currentRoom = gameRooms[restoreResult.roomCode];
-                const player = currentRoom && currentRoom.players[userId];
-                const opponent = player && player.opponent && currentRoom.players[player.opponent];
-                const isWaiting = currentRoom && !currentRoom.start && currentRoom.status === 'waiting';
-                const isInProgress = currentRoom && currentRoom.start &&
-                    currentRoom.status === 'in_progress' && opponent;
-                const isFinished = currentRoom && !currentRoom.start &&
-                    currentRoom.status === 'finished' && currentRoom.savedGame && opponent &&
-                    !currentRoom.reconnectDisabled &&
-                    isFinishedPlayerReconnectable(
-                        player,
-                        Date.now(),
-                        RECONNECT_GRACE_PERIOD_MS
-                    );
-                return Boolean(player && !player.connected &&
-                    player.disconnectedAt != null &&
-                    Date.now() - player.disconnectedAt <= RECONNECT_GRACE_PERIOD_MS &&
-                    !player.reconnectDisabled &&
-                    !player.reconnectExpired &&
-                    (isWaiting || isInProgress || isFinished));
-            };
-            await emitLoginRestore("Select Your Mode", isStillAvailable);
-            if (isStillAvailable()) {
-                socket.emit("reconnectAvailable", {
-                    activeElsewhere: false,
-                    roomCode: restoreResult.roomCode,
-                    finished: Boolean(restoreResult.finished)
-                });
-            }
-            return;
-        }
-        if (!restoreResult.restored) {
-            await emitLoginRestore("Select Your Mode");
-        }
-    })
-    socket.on("reconnectGame", async () => {
-        const restoreResult = await restoreCurrentRoom({ allowTakeover: true });
-        if (!restoreResult.restored) {
-            const message = restoreResult.pendingSocketId
-                ? "This game is still active in another tab."
-                : "This game is no longer available to reconnect.";
-            socket.emit("reconnectUnavailable", message);
-        }
-    })
+    registerReconnectHandlers({
+        socket,
+        userId,
+        io,
+        gameRooms,
+        restoreCurrentRoom,
+        emitLoginRestore,
+        reconnectGracePeriodMs: RECONNECT_GRACE_PERIOD_MS
+    });
     const abandonExistingGame = async (
         user,
         currentRoom,

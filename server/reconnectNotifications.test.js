@@ -188,6 +188,51 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await home;
     });
 
+    await t.test('restores login without a game and rejects a reconnect request', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        const login = nextEvent(socket, 'restoreLogin');
+        socket.emit('restoreLogin');
+        const [userId, userName, , , message] = await login;
+        assert.equal(userId, user._id);
+        assert.equal(userName, user.userName);
+        assert.equal(message, 'Select Your Mode');
+        const unavailable = nextEvent(socket, 'reconnectUnavailable');
+        socket.emit('reconnectGame');
+        assert.equal((await unavailable)[0], 'This game is no longer available to reconnect.');
+    });
+
+    await t.test('restores login with a disconnected game without claiming it', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab, thirdTab] = await connectTabs(subtest, user, 3);
+        await startGame(owner, 'singleplayer');
+        const disconnected = nextEvent(otherTab, 'reconnectAvailable');
+        owner.io.engine.close();
+        await disconnected;
+
+        const login = nextEvent(otherTab, 'restoreLogin');
+        const available = nextEvent(otherTab, 'reconnectAvailable');
+        otherTab.emit('restoreLogin');
+        assert.equal((await login)[0], user._id);
+        assert.deepEqual((await available)[0], {
+            activeElsewhere: false,
+            roomCode: user.currGameRoom,
+            finished: false
+        });
+
+        const takenOver = subtest.mock.fn();
+        otherTab.on('gameTakenOver', takenOver);
+        const claimed = nextEvent(otherTab, 'reconnectClaimed');
+        const restored = nextEvent(thirdTab, 'restoreWaitingRoom');
+        thirdTab.emit('reconnectGame');
+        assert.equal((await restored)[0].player.id, user._id);
+        await claimed;
+        assert.equal(takenOver.mock.callCount(), 0);
+        const home = nextEvent(thirdTab, 'home');
+        thirdTab.emit('home');
+        await home;
+    });
+
     await t.test('preserves placement validation and ship orientation across tab takeover', async (subtest) => {
         const user = makeUser();
         const [owner, otherTab] = await connectTabs(subtest, user, 2);
