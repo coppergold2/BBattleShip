@@ -59,7 +59,7 @@ For keyboard play, use Tab to reach a ship option or board. On a board, use the 
 - `src/` contains the Create React App entry point, app-level styles, tests, and API/socket clients.
 - `src/components/` contains reusable game and account UI components.
 - `server/index.js` is the Express and Socket.IO backend entry point.
-- `server/socket/` contains Socket.IO event handlers.
+- `server/socket/` contains the Socket.IO connection coordinator and event handlers.
 - `server/routes/` contains HTTP routes; `server/models/` contains the Mongoose models; `server/services/` contains game-session, room-lifecycle, combat, result persistence, statistics, and other backend helpers.
 - `public/` contains static frontend files; `docs/` contains project notes and reference screenshots.
 
