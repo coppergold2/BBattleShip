@@ -688,6 +688,34 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         }
     });
 
+    await t.test('AI continues targeting a damaged ship and reports when it sinks', async (subtest) => {
+        const [owner] = await connectTabs(subtest, makeUser());
+        const playerFleet = {
+            carrier: [34, 44, 54, 64, 74],
+            battleship: [0, 1, 2, 3],
+            cruiser: [10, 11, 12],
+            submarine: [20, 21, 22],
+            destroyer: [90, 91]
+        };
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner, playerFleet);
+        const random = mock.method(Math, 'random', () => 0);
+        try {
+            const firstTurn = nextEvent(owner, 'turn');
+            owner.emit('attack', 99);
+            await firstTurn;
+
+            const sunk = nextEvent(owner, 'message', (message) => message.text === 'sunk the carrier ship.');
+            owner.emit('attack', 98);
+            assert.equal((await sunk)[0].sender, 'AI');
+        } finally {
+            random.mock.restore();
+            const home = nextEvent(owner, 'home');
+            owner.emit('home');
+            await home;
+        }
+    });
+
     await t.test('restores a multiplayer board and turn after taking over from another tab', async (subtest) => {
         const user = makeUser();
         const [owner, otherTab] = await connectTabs(subtest, user, 2);
