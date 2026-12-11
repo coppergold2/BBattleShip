@@ -5,6 +5,7 @@ import Home from './components/Home'
 import HomeConfirmationDialog from './components/HomeConfirmationDialog'
 import Login from './components/Login'
 import ReconnectBanner from './components/ReconnectBanner'
+import { createPlacementBoard, createRestoredPlayerBoard, createRestoredOpponentBoard } from './game/restoreBoards';
 import api from './services/api';
 import { createSocket } from './services/socket';
 import packageJson from '../package.json';
@@ -389,61 +390,8 @@ const App = () => {
       else {
         setMultiPlayer(true);
       }
-      setPbCellClass(() => {
-        const newCellClass = Array.from({ length: 100 }, () => ({
-          shipName: null,
-          ohit: false,
-          omiss: false
-        }));
-
-        Object.entries(player.shipLoc).forEach(([ship, locations]) => {
-          locations.forEach((location) => {
-            newCellClass[location].shipName = ship;
-          });
-        });
-
-        for (let index = 0; index < player.board.length; index++) {
-          if (player.board[index] === 2 || player.board[index] === 4) {
-            newCellClass[index].ohit = true;
-          }
-          else if (player.board[index] === 3) {
-            newCellClass[index].omiss = true;
-          }
-        }
-        return newCellClass;
-      });
-
-      setObCellClass(() => {
-        const newCellClass = Array.from({ length: 100 }, () => (
-          {
-            shipName: null,
-            hit: false,
-            miss: false,
-            destroy: false
-          }))
-        for (let pos of player.allHitLocations) {
-          newCellClass[pos].hit = true;
-        }
-        for (let pos of allMissLocations) {
-          newCellClass[pos].miss = true;
-        }
-        for (let ship in destroyedShips) {
-          if (destroyedShips.hasOwnProperty(ship)) {
-            for (let pos of destroyedShips[ship]) {
-              newCellClass[pos].shipName = ship
-            }
-          }
-        }
-        if (unhitShips) {
-          for (const [ship, locations] of Object.entries(unhitShips)) {
-            locations.forEach((location) => {
-              newCellClass[location].unHitShip = ship;
-            });
-          }
-        }
-        return newCellClass;
-
-      })
+      setPbCellClass(() => createRestoredPlayerBoard(player));
+      setObCellClass(() => createRestoredOpponentBoard(player, allMissLocations, destroyedShips, unhitShips));
 
       setPlacedShips(['carrier', 'battleship', 'cruiser', 'submarine', 'destroyer'])
       setStart(true)
@@ -521,19 +469,7 @@ const App = () => {
       document.title = `BattleShip - ${player.userName}`;
       setSinglePlayer(isSinglePlayer);
       setMultiPlayer(!isSinglePlayer);
-      setPbCellClass(() => {
-        const newCellClass = Array.from({ length: 100 }, () => ({
-          shipName: null,
-          ohit: false,
-          omiss: false,
-        }));
-        Object.entries(player.shipLoc).forEach(([ship, locations]) => {
-          locations.forEach((location) => {
-            newCellClass[location].shipName = ship;
-          });
-        });
-        return newCellClass;
-      });
+      setPbCellClass(() => createPlacementBoard(player.shipLoc));
       setPlacedShips(Object.keys(player.shipLoc).filter((ship) => player.shipLoc[ship].length > 0));
       setActiveShip(player.activeShip);
       setIsFlipped(player.isFlipped);

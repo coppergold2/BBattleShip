@@ -1,6 +1,6 @@
 /* Board and ship graphics do not expose semantic selectors; these tests verify their rendered classes. */
 /* eslint-disable testing-library/no-container, testing-library/no-node-access */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import packageJson from '../package.json';
@@ -536,6 +536,9 @@ test.each([
   const handlerFor = (event) => socketInstance.on.mock.calls
     .find(([registeredEvent]) => registeredEvent === event)[1];
   const playerBoard = Array(100).fill(0);
+  playerBoard[0] = 2;
+  playerBoard[1] = 4;
+  playerBoard[5] = 3;
   const shipLoc = {
     carrier: [0, 1, 2, 3, 4],
     battleship: [],
@@ -559,7 +562,7 @@ test.each([
       opponentHits: 3,
       opponentMisses: 4,
       allMissLocations: [30],
-      destroyedShips: {},
+      destroyedShips: { destroyer: [20, 21] },
       won,
       unhitShips: won ? null : { carrier: [10, 11, 12, 13, 14] },
       resultMessage,
@@ -570,9 +573,51 @@ test.each([
   expect(container.querySelectorAll('.player-board .carrier')).toHaveLength(5);
   expect(container.querySelectorAll('.opponent-board .carrier.loser'))
     .toHaveLength(won ? 0 : 5);
+  const playerGrid = within(screen.getByRole('grid', { name: 'Your board' }));
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 1, carrier ship, hit' })).toBeInTheDocument();
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 2, carrier ship, hit' })).toBeInTheDocument();
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 6, empty, miss' })).toBeInTheDocument();
+  const opponentGrid = within(screen.getByRole('grid', { name: 'Opponent board' }));
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 3, column 1, hit, destroyer sunk' })).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 4, column 1, miss' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Home' }));
   expect(screen.getByRole('dialog')).toHaveTextContent('Return to Home?');
   expect(screen.getByRole('dialog')).not.toHaveTextContent('Leave this match?');
+});
+
+test('restores board state and turn for an in-progress game', async () => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const restoreGame = socketInstance.on.mock.calls.find(([event]) => event === 'restoreGame')[1];
+  const board = Array(100).fill(0);
+  board[0] = 2;
+
+  act(() => restoreGame({
+    id: 'user-id',
+    userName: 'Player',
+    board,
+    shipLoc: { carrier: [0, 1, 2, 3, 4] },
+    allHitLocations: [20],
+    numHits: 1,
+    numMisses: 1,
+  }, true, [], 1, 0, [30], { destroyer: [20, 21] }, true));
+
+  expect(screen.getByText("Info: Reconnected to the game. Check chat for messages — it's your turn to go.")).toBeInTheDocument();
+  const playerGrid = within(screen.getByRole('grid', { name: 'Your board' }));
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 1, carrier ship, hit' })).toBeInTheDocument();
+  const opponentGrid = within(screen.getByRole('grid', { name: 'Opponent board' }));
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 3, column 1, hit, destroyer sunk' })).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 4, column 1, miss' })).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 5, column 1, not attacked, attack' })).toBeInTheDocument();
 });
 
 test('keeps the last online count visible during a transient disconnect', async () => {
