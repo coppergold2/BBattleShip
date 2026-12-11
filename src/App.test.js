@@ -291,8 +291,22 @@ test('offers a reconnect action when a disconnected game is available', async ()
   await userEvent.click(screen.getByRole('button', { name: 'Minimize' }));
   expect(screen.getByRole('region', { name: 'Reconnect banner minimized' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Show reconnect options' })).toHaveAttribute('aria-expanded', 'false');
+  act(() => {
+    handlerFor('reconnectAvailable')({ activeElsewhere: true, roomCode: 'active-room', finished: true });
+  });
+  expect(screen.getByRole('button', { name: 'Show reconnect options' })).toHaveAttribute('aria-expanded', 'false');
   await userEvent.click(screen.getByRole('button', { name: 'Show reconnect options' }));
+  expect(screen.getByRole('region', { name: 'Your completed game is open in another tab' })).toBeInTheDocument();
+  act(() => {
+    handlerFor('reconnectAvailable')({ activeElsewhere: true, roomCode: 'active-room' });
+  });
   expect(screen.getByRole('region', { name: 'Your game is open in another tab' })).toBeInTheDocument();
+  act(() => handlerFor('connect_error')(new Error('temporary error')));
+  expect(screen.getByRole('button', { name: 'Reconnect in this tab' })).toBeDisabled();
+  act(() => {
+    handlerFor('reconnectAvailable')({ activeElsewhere: true, roomCode: 'active-room' });
+  });
+  expect(screen.getByRole('button', { name: 'Reconnect in this tab' })).toBeEnabled();
 
   act(() => {
     handlerFor('reconnectDismissed')({ roomCode: 'different-room' });
@@ -350,6 +364,7 @@ test('offers a reconnect action when a disconnected game is available', async ()
   expect(screen.getByRole('region', { name: 'Your game is open in another tab' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Reconnect in this tab' })).toBeInTheDocument();
 
+  await userEvent.click(screen.getByRole('button', { name: 'Minimize' }));
   act(() => {
     handlerFor('reconnectClaimed')({ roomCode: 'new-room', finished: false });
     handlerFor('restoreLogin')(
@@ -362,6 +377,7 @@ test('offers a reconnect action when a disconnected game is available', async ()
     handlerFor('reconnectDismissed')({ roomCode: 'finished-room' });
   });
   expect(screen.getByRole('region', { name: 'Your game is open in another tab' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Minimize' })).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByRole('button', { name: 'Reconnect in this tab' })).toBeInTheDocument();
 
   act(() => {
