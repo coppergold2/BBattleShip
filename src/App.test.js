@@ -643,6 +643,45 @@ test('resumes single-player ship placement after an unexpected disconnect', asyn
 });
 
 test.each([
+  [true, 'Your game room with Opponent was restored.'],
+  [false, 'Your game room was restored. Waiting for another player.'],
+])('restores a multiplayer waiting room (opponent connected: %s)', async (opponentConnected, message) => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const restoreWaitingRoom = socketInstance.on.mock.calls
+    .find(([event]) => event === 'restoreWaitingRoom')[1];
+
+  act(() => restoreWaitingRoom({
+    player: {
+      id: 'user-id',
+      userName: 'Player',
+      shipLoc: { destroyer: [0, 10], cruiser: [] },
+      activeShip: 'cruiser',
+      isFlipped: true,
+    },
+    isSinglePlayer: false,
+    messages: [],
+    opponentConnected,
+    opponentUserName: 'Opponent',
+  }));
+  expect(screen.getByText(`Info: ${message}`)).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'BattleShip Two Player Mode' })).toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, destroyer ship, select ship to reposition' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'cruiser, 3 cells' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Flip to Horizontal' })).toBeInTheDocument();
+  expect(document.title).toBe('BattleShip - Player');
+});
+
+test.each([
   [true, 'Your game is complete. You won!'],
   [false, 'Your game is complete. You lost.'],
 ])('restores a completed game with its final result (won: %s)', async (won, resultMessage) => {

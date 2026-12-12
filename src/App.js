@@ -5,10 +5,10 @@ import Home from './components/Home'
 import HomeConfirmationDialog from './components/HomeConfirmationDialog'
 import Login from './components/Login'
 import ReconnectBanner from './components/ReconnectBanner'
-import { createPlacementBoard, createRestoredPlayerBoard, createRestoredOpponentBoard } from './game/restoreBoards';
 import { getShipPlacementPreview } from './game/shipPlacementPreview';
 import { registerPlacementHandlers } from './game/registerPlacementHandlers';
 import { registerCombatHandlers } from './game/registerCombatHandlers';
+import { registerRestoreHandlers } from './game/registerRestoreHandlers';
 import api from './services/api';
 import { createSocket } from './services/socket';
 import packageJson from '../package.json';
@@ -357,126 +357,25 @@ const App = () => {
       setInfo(msg)
       setIsLoading(false)
     })
-    const restoreGameView = ({
-      player,
-      isSinglePlayer,
-      messages,
-      opponentHits,
-      opponentMisses,
-      allMissLocations,
-      destroyedShips,
-      turns,
-      finished = false,
-      unhitShips = null,
-      resultMessage = null
-    }) => {
-      reset()
-      setIsLoggedIn(true);
-      setConnectionStatus('connected');
-      setHomeStats((prevHomeStats) => ({
-        ...prevHomeStats,
-        id: player.id,
-        userName: player.userName,
-      }));
-      document.title = `BattleShip - ${player.userName}`
-      if (isSinglePlayer) {
-        setSinglePlayer(true);
-      }
-      else {
-        setMultiPlayer(true);
-      }
-      setPbCellClass(() => createRestoredPlayerBoard(player));
-      setObCellClass(() => createRestoredOpponentBoard(player, allMissLocations, destroyedShips, unhitShips));
-
-      setPlacedShips(['carrier', 'battleship', 'cruiser', 'submarine', 'destroyer'])
-      setStart(true)
-      setMessages(messages)
-      setStats({
-        numHits: player.numHits,
-        numMisses: player.numMisses,
-        onumHits: opponentHits,
-        onumMisses: opponentMisses
-      })
-      if (finished) {
-        setGameFinished(true);
-        setInfo(resultMessage);
-      } else if (turns) {
-        setInfo("Reconnected to the game. Check chat for messages — it's your turn to go.")
-      } else {
-        setInfo("Reconnected to the game. Check chat for messages — it's your opponent's turn right now.")
-      }
-      setTurn(finished ? false : turns)
-      setIsLoading(false)
-    };
-
-    socket.current.on("restoreGame", (
-      player,
-      isSinglePlayer,
-      messages,
-      opponentHits,
-      opponentMisses,
-      allMissLocations,
-      destroyedShips,
-      turns
-    ) => restoreGameView({
-      player,
-      isSinglePlayer,
-      messages,
-      opponentHits,
-      opponentMisses,
-      allMissLocations,
-      destroyedShips,
-      turns
-    }));
-
-    socket.current.on("restoreFinishedGame", ({
-      player,
-      isSinglePlayer,
-      messages,
-      opponentHits,
-      opponentMisses,
-      allMissLocations,
-      destroyedShips,
-      unhitShips,
-      resultMessage
-    }) => restoreGameView({
-      player,
-      isSinglePlayer,
-      messages,
-      opponentHits,
-      opponentMisses,
-      allMissLocations,
-      destroyedShips,
-      finished: true,
-      unhitShips,
-      resultMessage
-    }));
-
-    socket.current.on("restoreWaitingRoom", ({ player, isSinglePlayer, messages, opponentConnected, opponentUserName }) => {
-      reset();
-      setIsLoggedIn(true);
-      setConnectionStatus('connected');
-      setHomeStats((prevHomeStats) => ({
-        ...prevHomeStats,
-        id: player.id,
-        userName: player.userName,
-      }));
-      document.title = `BattleShip - ${player.userName}`;
-      setSinglePlayer(isSinglePlayer);
-      setMultiPlayer(!isSinglePlayer);
-      setPbCellClass(() => createPlacementBoard(player.shipLoc));
-      setPlacedShips(Object.keys(player.shipLoc).filter((ship) => player.shipLoc[ship].length > 0));
-      setActiveShip(player.activeShip);
-      setIsFlipped(player.isFlipped);
-      setMessages(messages);
-      setInfo(
-        isSinglePlayer
-          ? "Your ship placement was restored."
-          : opponentConnected
-            ? `Your game room with ${opponentUserName} was restored.`
-            : "Your game room was restored. Waiting for another player."
-      );
-      setIsLoading(false);
+    registerRestoreHandlers(socket.current, {
+      reset,
+      setIsLoggedIn,
+      setConnectionStatus,
+      setHomeStats,
+      setSinglePlayer,
+      setMultiPlayer,
+      setPbCellClass,
+      setObCellClass,
+      setPlacedShips,
+      setStart,
+      setMessages,
+      setStats,
+      setGameFinished,
+      setInfo,
+      setTurn,
+      setIsLoading,
+      setActiveShip,
+      setIsFlipped,
     });
 
     socket.current.on('logout', () => { // one of the other tabs logouts, so this tab logs out
