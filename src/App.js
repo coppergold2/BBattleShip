@@ -7,6 +7,7 @@ import Login from './components/Login'
 import ReconnectBanner from './components/ReconnectBanner'
 import { createPlacementBoard, createRestoredPlayerBoard, createRestoredOpponentBoard } from './game/restoreBoards';
 import { getShipPlacementPreview } from './game/shipPlacementPreview';
+import { registerPlacementHandlers } from './game/registerPlacementHandlers';
 import api from './services/api';
 import { createSocket } from './services/socket';
 import packageJson from '../package.json';
@@ -526,62 +527,16 @@ const App = () => {
     socket.current.on("message", (newMessage) => {
       setMessages(prevMessages => [...prevMessages, newMessage]);
     });
-    socket.current.on('randomresult', (shipLoc) => {
-      setPbCellClass((oldClass) => {
-        const newCellClass = oldClass.map((cell) => ({
-          ...cell,
-          shipName: null, // Set shipName to null for each element
-        }));
-
-        // Update ship locations from shipLoc
-        Object.entries(shipLoc).forEach(([ship, locations]) => {
-          locations.forEach((location) => {
-            newCellClass[location].shipName = ship;
-          });
-        });
-
-        return newCellClass;
-      });
-      setPlacedShips(['carrier', 'battleship', 'cruiser', 'submarine', 'destroyer'])
-      setInfo("Start the game if you are ready")
-    })
-    socket.current.on("flip", (flip) => {
-      setIsFlipped(flip);
-    })
-    socket.current.on("selectShip", (shipName) => {
-      setActiveShip(shipName);
-    })
-    socket.current.on("shipPlacement", (shipLocs, shipName) => {
-      setPbCellClass((oldClass) => {
-        const newCellClass = [...oldClass];
-        shipLocs.forEach((loc) => {
-          newCellClass[loc] = { ...newCellClass[loc], shipName };
-        }
-        )
-        return newCellClass
-      })
-
-      setPlacedShips((prevPlacedShips) => [...prevPlacedShips, shipName]);
-      setActiveShip(null);
-      setShipLocHover(null);
-      setShipPlacementValid(null);
-    })
-
-    socket.current.on("shipReplacement", (shipLocs, shipName, index) => {
-      setPbCellClass((oldClass) => {
-        const newCellClass = [...oldClass];
-        for (const loc of shipLocs) {
-          newCellClass[loc] = { ...newCellClass[loc], shipName: null };
-        }
-        return newCellClass;
-      });
-      setShipLocHover(new Set([index]))
-      setShipPlacementValid(null);
-      setPlacedShips((prevPlacedShips) => prevPlacedShips.filter(ship => ship !== shipName));
-    })
-    socket.current.on("shipPlacementRejected", (message) => {
-      setShipPlacementError(message);
-    })
+    registerPlacementHandlers(socket.current, {
+      setPbCellClass,
+      setPlacedShips,
+      setInfo,
+      setIsFlipped,
+      setActiveShip,
+      setShipLocHover,
+      setShipPlacementValid,
+      setShipPlacementError,
+    });
     socket.current.on('start', () => {
       setObCellClass(
         Array.from({ length: 100 }, () => (

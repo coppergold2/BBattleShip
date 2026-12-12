@@ -115,6 +115,51 @@ test('keyboard placement previews and blocks invalid positions before sending a 
   expect(socketInstance.emit).toHaveBeenCalledWith('shipPlacement', 8);
 });
 
+test('applies placement, replacement, rejection, flip and random placement updates', async () => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('selectShip')('destroyer');
+    handlerFor('flip')(true);
+    handlerFor('shipPlacementRejected')('Placement rejected');
+  });
+  expect(screen.getByRole('button', { name: 'Flip to Horizontal' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'destroyer, 2 cells' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('status')).toHaveTextContent('Placement rejected');
+
+  act(() => handlerFor('shipPlacement')([0, 10], 'destroyer'));
+  expect(screen.queryByRole('button', { name: 'destroyer, 2 cells' })).not.toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, destroyer ship, select ship to reposition' })).toBeInTheDocument();
+
+  act(() => handlerFor('shipReplacement')([0, 10], 'destroyer', 0));
+  expect(screen.getByRole('button', { name: 'destroyer, 2 cells' })).toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, empty, select a ship first' })).toBeInTheDocument();
+
+  act(() => handlerFor('randomresult')({
+    carrier: [0, 1, 2, 3, 4],
+    battleship: [10, 11, 12, 13],
+    cruiser: [20, 21, 22],
+    submarine: [30, 31, 32],
+    destroyer: [40, 41],
+  }));
+  expect(screen.queryByRole('group', { name: 'Select a ship' })).not.toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 5, column 1, destroyer ship, select ship to reposition' })).toBeInTheDocument();
+  expect(screen.getByText('Info: Start the game if you are ready')).toBeInTheDocument();
+});
+
 test('sends login credentials to the auth API and opens a socket after success', async () => {
   const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
   api.post.mockResolvedValue({
