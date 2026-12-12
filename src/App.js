@@ -10,6 +10,7 @@ import { registerPlacementHandlers } from './game/registerPlacementHandlers';
 import { registerCombatHandlers } from './game/registerCombatHandlers';
 import { registerRestoreHandlers } from './game/registerRestoreHandlers';
 import { registerReconnectHandlers } from './game/registerReconnectHandlers';
+import { registerGameLifecycleHandlers } from './game/registerGameLifecycleHandlers';
 import api from './services/api';
 import { createSocket } from './services/socket';
 import packageJson from '../package.json';
@@ -347,19 +348,6 @@ const App = () => {
       logoutTasks()
       setIsLoading(false);
     })
-    socket.current.on('singleplayer', () => {
-      setHomeConfirmation(null);
-      setPendingGameStart(null);
-      setSinglePlayer(true);
-      setInfo("Please Place your ships")
-      // setPbCellClass(
-      //   Array.from({ length: 100 }, () => (
-      //     {
-      //       shipName: null,
-      //       ohit: false,
-      //       omiss: false
-      //     })))
-    })
     socket.current.on("oquit", (msg, games, allGameStats, unhitShips) => {
       if (msg != null) {
         setInfo(msg);
@@ -401,75 +389,29 @@ const App = () => {
       setShipPlacementValid,
       setShipPlacementError,
     });
-    socket.current.on('start', () => {
-      setObCellClass(
-        Array.from({ length: 100 }, () => (
-          {
-            shipName: null,
-            hit: false,
-            miss: false,
-            destroy: false
-          }))
-      )
-      setStart(true)
-      setInfo("You started the game, it's your turn to attack")
-    })
-    socket.current.on("restartGame", () => {
-      setObCellClass(Array.from({ length: 100 }, () => ({
-        shipName: null,
-        hit: false,
-        miss: false,
-        destroy: false
-      })));
-      setPbCellClass((oldCells) => oldCells.map((cell) => ({
-        ...cell,
-        ohit: false,
-        omiss: false,
-        possHitLocation: false
-      })));
-      setStats({ numHits: 0, numMisses: 0, onumHits: 0, onumMisses: 0 });
-      setMessages([]);
-      setInput('');
-      setActiveShip(null);
-      setShipLocHover(null);
-      setShipPlacementValid(null);
-      setShipPlacementError('');
-      setTurn(null);
-      setStart(false);
-      setGameFinished(false);
-      setHomeConfirmation(null);
-      setInfo("Your ships are ready. Start the new game when you're ready.");
-    });
-    socket.current.on('ostart', () => {
-      socket.current.emit("ostart");
-      setObCellClass(
-        Array.from({ length: 100 }, () => (
-          {
-            shipName: null,
-            hit: false,
-            miss: false,
-            destroy: false
-          }))
-      )
-      setStart(true)
-      setTurn(false)
-    })
     // socket.current.on("full", (msg) => {
     //   setGameFull(true)
     //   setInfo(msg)
     // })
-    socket.current.on("removeOpponent", () => {
-      socket.current.emit("removeOpponent");
-    })
-    socket.current.on("multiplayer", () => {
-      setHomeConfirmation(null);
-      setPendingGameStart(null);
-      setMultiPlayer(true);
-      setInfo("Please Place your ships")
-    })
-    socket.current.on("not enough ship", (msg) => {
-      setInfo(msg)
-    })
+    registerGameLifecycleHandlers(socket.current, {
+      setHomeConfirmation,
+      setPendingGameStart,
+      setSinglePlayer,
+      setMultiPlayer,
+      setInfo,
+      setObCellClass,
+      setStart,
+      setPbCellClass,
+      setStats,
+      setMessages,
+      setInput,
+      setActiveShip,
+      setShipLocHover,
+      setShipPlacementValid,
+      setShipPlacementError,
+      setTurn,
+      setGameFinished,
+    });
     registerCombatHandlers(socket.current, {
       setObCellClass,
       setPbCellClass,

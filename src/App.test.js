@@ -160,6 +160,41 @@ test('applies placement, replacement, rejection, flip and random placement updat
   expect(screen.getByText('Info: Start the game if you are ready')).toBeInTheDocument();
 });
 
+test('restarts a round while keeping the placed ships', async () => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('shipPlacement')([0, 1], 'destroyer');
+    handlerFor('start')();
+    handlerFor('turn')();
+    handlerFor('hit')(20, 1);
+    handlerFor('ohit')(0, 1);
+  });
+  expect(screen.getByRole('grid', { name: 'Opponent board' })).toBeInTheDocument();
+  expect(screen.getAllByText('Number of Hits: 1')).toHaveLength(2);
+
+  act(() => handlerFor('restartGame')());
+
+  expect(screen.queryByRole('grid', { name: 'Opponent board' })).not.toBeInTheDocument();
+  expect(screen.getByText("Info: Your ships are ready. Start the new game when you're ready.")).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Start Game' })).toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, destroyer ship, select ship to reposition' })).toBeInTheDocument();
+  expect(screen.queryByText('Number of Hits: 1')).not.toBeInTheDocument();
+});
+
 test('applies combat updates to both boards, counters and turn', async () => {
   api.get.mockResolvedValue({
     data: {
