@@ -12,6 +12,7 @@ import { registerRestoreHandlers } from './game/registerRestoreHandlers';
 import { registerReconnectHandlers } from './game/registerReconnectHandlers';
 import { registerGameLifecycleHandlers } from './game/registerGameLifecycleHandlers';
 import { registerGameExitHandlers } from './game/registerGameExitHandlers';
+import { registerNotificationHandlers } from './game/registerNotificationHandlers';
 import api from './services/api';
 import { createSocket } from './services/socket';
 import packageJson from '../package.json';
@@ -404,22 +405,10 @@ const App = () => {
       setHomeStats,
       revealUnhitOpponentShips,
     });
-    socket.current.on("alert", (msg) => {
-      if (msg === "This location is not available to attack") {
-        setInfo(msg);
-        return;
-      }
-      alert(msg)
-    })
-    socket.current.on("info", (msg) => {
-      setInfo(msg);
-    })
-    socket.current.on("homeError", (msg) => {
-      setIsLoading(false);
-      setInfo(msg);
-    })
-    socket.current.on("userCountUpdate", (count) => {
-      setNumOnline(count);
+    registerNotificationHandlers(socket.current, {
+      setInfo,
+      setIsLoading,
+      setNumOnline,
     });
   };
   useEffect(() => {
