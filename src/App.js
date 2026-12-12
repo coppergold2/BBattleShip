@@ -8,6 +8,7 @@ import ReconnectBanner from './components/ReconnectBanner'
 import { createPlacementBoard, createRestoredPlayerBoard, createRestoredOpponentBoard } from './game/restoreBoards';
 import { getShipPlacementPreview } from './game/shipPlacementPreview';
 import { registerPlacementHandlers } from './game/registerPlacementHandlers';
+import { registerCombatHandlers } from './game/registerCombatHandlers';
 import api from './services/api';
 import { createSocket } from './services/socket';
 import packageJson from '../package.json';
@@ -606,108 +607,16 @@ const App = () => {
     socket.current.on("not enough ship", (msg) => {
       setInfo(msg)
     })
-    socket.current.on('turn', () => {
-      setTurn(true)
-    })
-    socket.current.on('hit', (pos, num) => {
-      setObCellClass((oldClass) => {
-        const newCellClass = [...oldClass];
-        newCellClass[pos] = { ...newCellClass[pos], hit: true };
-        return newCellClass;
-      });
-      setStats((prevStats) => ({
-        ...prevStats,
-        numHits: num
-      }))
-      setInfo("You hit the opponent's ship, please go again")
-    })
-    socket.current.on('miss', (pos, num) => {
-      setObCellClass((oldClass) => {
-        const newCellClass = [...oldClass];
-        newCellClass[pos] = { ...newCellClass[pos], miss: true };
-        return newCellClass;
-      });
-      setStats((prevStats) => ({
-        ...prevStats,
-        numMisses: num
-      }))
-      setInfo("You did not hit the opponent's ship this time")
-      setTurn(false);
-    })
-    socket.current.on('destroy', (result) => {
-      setInfo("You destroyed the " + result[0] + " ship");
-      setObCellClass((oldClass) => {
-        const newCellClass = [...oldClass];
-        result[1].forEach((shipLoc) => {
-          newCellClass[shipLoc] = { ...newCellClass[shipLoc], shipName: result[0] };
-        })
-        return newCellClass;
-      });
-    })
-    socket.current.on("updatePossHitLocation", (possHitLocations) => {
-      const receivedSet = new Set(possHitLocations);
-      setPbCellClass((oldClass) => {
-        const newCellClass = oldClass.map((cell) => ({
-          ...cell,
-          possHitLocation: false
-        }))
-        for (let i = 0; i < 100; i++) {
-          if (receivedSet.has(i)) {
-            newCellClass[i].possHitLocation = true;
-          }
-        }
-        return newCellClass
-      })
-    })
-    socket.current.on("win", (msg, games, allGameStats) => {
-      if (msg != null) {
-        setInfo(msg)
-        setTurn(false)
-        setGameFinished(true);
-      }
-      setHomeStats((prevHomeStats) => ({
-        ...prevHomeStats,
-        lastTenGames: games,
-        allGameStats: allGameStats
-      }));
-    })
-    socket.current.on('omiss', (pos, num) => {
-      setPbCellClass((oldClass) => {
-        const newCellClass = [...oldClass];
-        newCellClass[pos] = { ...newCellClass[pos], omiss: true };
-        return newCellClass;
-      });
-      setStats((prevStats) => ({
-        ...prevStats,
-        onumMisses: num
-      }))
-      setInfo("Your opponent did not hit your ship this time, it's your turn to attack")
-    })
-    socket.current.on('ohit', (pos, num) => {
-      setPbCellClass((oldClass) => {
-        const newCellClass = [...oldClass];
-        newCellClass[pos] = { ...newCellClass[pos], ohit: true };
-        return newCellClass;
-      });
-      setInfo("Your opponent hit your ship")
-      setStats((prevStats) => ({
-        ...prevStats,
-        onumHits: num
-      }))
-
-    })
-
-    socket.current.on("owin", (unHitShip, games, allGameStats) => {
-      setGameFinished(true);
-      setTurn(false);
-      setInfo("Your opponent has won, you loss")
-      setHomeStats((prevHomeStats) => ({
-        ...prevHomeStats,
-        lastTenGames: games,
-        allGameStats: allGameStats
-      }));
-      revealUnhitOpponentShips(unHitShip);
-    })
+    registerCombatHandlers(socket.current, {
+      setObCellClass,
+      setPbCellClass,
+      setStats,
+      setInfo,
+      setTurn,
+      setGameFinished,
+      setHomeStats,
+      revealUnhitOpponentShips,
+    });
     socket.current.on("alert", (msg) => {
       if (msg === "This location is not available to attack") {
         setInfo(msg);

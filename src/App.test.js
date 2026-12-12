@@ -160,6 +160,100 @@ test('applies placement, replacement, rejection, flip and random placement updat
   expect(screen.getByText('Info: Start the game if you are ready')).toBeInTheDocument();
 });
 
+test('applies combat updates to both boards, counters and turn', async () => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('shipPlacement')([0, 1], 'destroyer');
+    handlerFor('start')();
+    handlerFor('turn')();
+    handlerFor('hit')(20, 1);
+    handlerFor('destroy')(['cruiser', [20, 21, 22]]);
+    handlerFor('miss')(30, 2);
+    handlerFor('ohit')(0, 3);
+    handlerFor('omiss')(10, 4);
+    handlerFor('updatePossHitLocation')([40]);
+  });
+
+  const playerGrid = within(screen.getByRole('grid', { name: 'Your board' }));
+  const opponentGrid = within(screen.getByRole('grid', { name: 'Opponent board' }));
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 1, destroyer ship, hit' })).toBeInTheDocument();
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 2, column 1, empty, miss' })).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 3, column 1, hit, cruiser sunk' })).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 4, column 1, miss' })).toBeInTheDocument();
+  expect(screen.getByText('Number of Hits: 1')).toBeInTheDocument();
+  expect(screen.getByText('Number of Misses: 2')).toBeInTheDocument();
+  expect(screen.getByText('Number of Hits: 3')).toBeInTheDocument();
+  expect(screen.getByText('Number of Misses: 4')).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 5, column 1, not attacked' }))
+    .toHaveAttribute('aria-disabled', 'true');
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 5, column 1, empty' })).toHaveClass('possHit');
+
+  act(() => {
+    handlerFor('updatePossHitLocation')([41]);
+    handlerFor('turn')();
+  });
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 5, column 1, empty' })).not.toHaveClass('possHit');
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 5, column 2, empty' })).toHaveClass('possHit');
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 5, column 1, not attacked, attack' }))
+    .toHaveAttribute('aria-disabled', 'false');
+});
+
+test.each([
+  ['win', 'You won!', { wins: 1, losses: 0, winRate: 100 }],
+  ['owin', 'Your opponent has won, you loss', { wins: 0, losses: 1, winRate: 0 }],
+])('applies the %s result and retains updated statistics', async (event, result, totals) => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const handlerFor = (name) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === name)[1];
+
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('start')();
+    handlerFor('turn')();
+    if (event === 'win') {
+      handlerFor(event)(result, [], totals);
+    } else {
+      handlerFor(event)({ carrier: [10, 11] }, [], totals);
+    }
+  });
+
+  expect(screen.getByText(`Info: ${result}`)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Play again' })).toBeInTheDocument();
+  const opponentGrid = within(screen.getByRole('grid', { name: 'Opponent board' }));
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 1, column 1, not attacked' }))
+    .toHaveAttribute('aria-disabled', 'true');
+  expect(opponentGrid.queryAllByRole('gridcell', { name: 'Row 2, column 1, carrier revealed' }))
+    .toHaveLength(event === 'owin' ? 1 : 0);
+  act(() => handlerFor('home')(null));
+  const totalStats = within(screen.getByRole('heading', { name: 'Total Game Stats' }).parentElement);
+  expect(totalStats.getByText(`Wins: ${totals.wins}`)).toBeInTheDocument();
+  expect(totalStats.getByText(`Losses: ${totals.losses}`)).toBeInTheDocument();
+});
+
 test('sends login credentials to the auth API and opens a socket after success', async () => {
   const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
   api.post.mockResolvedValue({
