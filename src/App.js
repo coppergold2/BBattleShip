@@ -9,6 +9,7 @@ import { getShipPlacementPreview } from './game/shipPlacementPreview';
 import { registerPlacementHandlers } from './game/registerPlacementHandlers';
 import { registerCombatHandlers } from './game/registerCombatHandlers';
 import { registerRestoreHandlers } from './game/registerRestoreHandlers';
+import { registerReconnectHandlers } from './game/registerReconnectHandlers';
 import api from './services/api';
 import { createSocket } from './services/socket';
 import packageJson from '../package.json';
@@ -267,51 +268,14 @@ const App = () => {
       setInfo("This game was moved or abandoned in another tab. Reconnecting your account...");
     });
 
-    socket.current.on("reconnectAvailable", (availability = {}) => {
-      const activeElsewhere = Boolean(availability && availability.activeElsewhere);
-      const roomCode = availability?.roomCode || null;
-      if (roomCode && reconnectRoomCode.current !== roomCode) {
-        setReconnectMinimized(false);
-      }
-      reconnectRoomCode.current = roomCode;
-      setConnectionStatus('connected');
-      setReconnectAvailable(true);
-      setReconnectInAnotherTab(activeElsewhere);
-      setReconnectFinished(Boolean(availability?.finished));
-    });
-
-    socket.current.on("reconnectClaimed", ({ roomCode, finished } = {}) => {
-      if (roomCode) {
-        if (reconnectRoomCode.current !== roomCode) {
-          setReconnectMinimized(false);
-        }
-        reconnectRoomCode.current = roomCode;
-      }
-      setConnectionStatus('connected');
-      setReconnectAvailable(true);
-      setReconnectInAnotherTab(true);
-      setReconnectFinished(Boolean(finished));
-    });
-
-    socket.current.on("reconnectUnavailable", (msg) => {
-      reconnectRoomCode.current = null;
-      setConnectionStatus('connected');
-      setReconnectAvailable(false);
-      setReconnectInAnotherTab(false);
-      setReconnectFinished(false);
-      setReconnectMinimized(false);
-      setInfo(msg);
-    });
-
-    socket.current.on("reconnectDismissed", ({ roomCode } = {}) => {
-      if (roomCode && reconnectRoomCode.current !== roomCode) {
-        return;
-      }
-      reconnectRoomCode.current = null;
-      setReconnectAvailable(false);
-      setReconnectInAnotherTab(false);
-      setReconnectMinimized(false);
-      setReconnectFinished(false);
+    registerReconnectHandlers(socket.current, {
+      reconnectRoomCode,
+      setConnectionStatus,
+      setReconnectAvailable,
+      setReconnectInAnotherTab,
+      setReconnectFinished,
+      setReconnectMinimized,
+      setInfo,
     });
 
     socket.current.on("gameStartConfirmationRequired", (details) => {

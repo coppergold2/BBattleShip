@@ -524,6 +524,15 @@ test('offers a reconnect action when a disconnected game is available', async ()
   });
   expect(screen.queryByRole('button', { name: 'Reconnect in this tab' })).not.toBeInTheDocument();
 
+  act(() => handlerFor('reconnectAvailable')({ roomCode: 'expired-room' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Minimize' }));
+  act(() => handlerFor('reconnectUnavailable')('That game is no longer available.'));
+  expect(screen.queryByRole('region', { name: 'Reconnect banner minimized' })).not.toBeInTheDocument();
+  expect(screen.getByText('Info: That game is no longer available.')).toBeInTheDocument();
+  act(() => handlerFor('reconnectAvailable')({ roomCode: 'expired-room' }));
+  expect(screen.getByRole('button', { name: 'Minimize' })).toHaveAttribute('aria-expanded', 'true');
+  act(() => handlerFor('reconnectDismissed')({ roomCode: 'expired-room' }));
+
   await userEvent.click(screen.getByRole('button', { name: 'Single Player vs Computer' }));
   expect(socketInstance.emit).toHaveBeenLastCalledWith('requestGameStart', 'singleplayer');
 
