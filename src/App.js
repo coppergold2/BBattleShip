@@ -12,6 +12,7 @@ import { registerRestoreHandlers } from './game/registerRestoreHandlers';
 import { registerReconnectHandlers } from './game/registerReconnectHandlers';
 import { registerGameLifecycleHandlers } from './game/registerGameLifecycleHandlers';
 import { registerGameExitHandlers } from './game/registerGameExitHandlers';
+import { registerAccountSessionHandlers } from './game/registerAccountSessionHandlers';
 import { registerGameConfirmationHandlers } from './game/registerGameConfirmationHandlers';
 import { registerNotificationHandlers } from './game/registerNotificationHandlers';
 import api from './services/api';
@@ -290,20 +291,15 @@ const App = () => {
       setInfo,
     });
 
-    socket.current.on("restoreLogin", (userId, userName, games, allGameStats, msg) => {
-      reset(true)
-      setIsLoggedIn(true);
-      setConnectionStatus('connected');
-      setHomeStats((prevHomeStats) => ({
-        id: userId,
-        userName: userName,
-        lastTenGames: games,
-        allGameStats: allGameStats
-      }));
-      document.title = `BattleShip - ${userName}`
-      setInfo(msg)
-      setIsLoading(false)
-    })
+    registerAccountSessionHandlers(socket.current, {
+      reset,
+      setIsLoggedIn,
+      setConnectionStatus,
+      setHomeStats,
+      setInfo,
+      setIsLoading,
+      logoutTasks,
+    });
     registerRestoreHandlers(socket.current, {
       reset,
       setIsLoggedIn,
@@ -325,11 +321,6 @@ const App = () => {
       setIsFlipped,
     });
 
-    socket.current.on('logout', () => { // one of the other tabs logouts, so this tab logs out
-      alert("you have been logged out")
-      logoutTasks()
-      setIsLoading(false);
-    })
     registerGameExitHandlers(socket.current, {
       setInfo,
       revealUnhitOpponentShips,
