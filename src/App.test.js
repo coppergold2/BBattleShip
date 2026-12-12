@@ -594,6 +594,9 @@ test('offers a reconnect action when a disconnected game is available', async ()
     mode: 'singleplayer',
     roomCode: 'previous-room',
   });
+  act(() => handlerFor('startGameError')('The game could not be started.'));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Info: The game could not be started.' })).toBeInTheDocument();
 });
 
 test('resumes single-player ship placement after an unexpected disconnect', async () => {

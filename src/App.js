@@ -12,6 +12,7 @@ import { registerRestoreHandlers } from './game/registerRestoreHandlers';
 import { registerReconnectHandlers } from './game/registerReconnectHandlers';
 import { registerGameLifecycleHandlers } from './game/registerGameLifecycleHandlers';
 import { registerGameExitHandlers } from './game/registerGameExitHandlers';
+import { registerGameConfirmationHandlers } from './game/registerGameConfirmationHandlers';
 import { registerNotificationHandlers } from './game/registerNotificationHandlers';
 import api from './services/api';
 import { createSocket } from './services/socket';
@@ -281,33 +282,12 @@ const App = () => {
       setInfo,
     });
 
-    socket.current.on("gameStartConfirmationRequired", (details) => {
-      setPendingGameStart(details);
-      setHomeConfirmation('abandonStart');
-    });
-
-    socket.current.on("opponentDisconnected", () => {
-      setOpponentDisconnected(true);
-    });
-    socket.current.on("opponentReconnected", () => {
-      setOpponentDisconnected(false);
-    });
-    socket.current.on("claimWinUnavailable", (reason) => {
-      setIsLoading(false);
-      if (reason === 'opponentConnected') {
-        setOpponentDisconnected(false);
-        setInfo("Your opponent has reconnected. Leaving now will count as a loss.");
-        setHomeConfirmation('active');
-      } else {
-        setInfo("The match changed before the win could be claimed. Please check the game status.");
-      }
-    });
-
-    socket.current.on("startGameError", (message) => {
-      setHomeConfirmation(null);
-      setPendingGameStart(null);
-      setIsLoading(false);
-      setInfo(message);
+    registerGameConfirmationHandlers(socket.current, {
+      setHomeConfirmation,
+      setPendingGameStart,
+      setOpponentDisconnected,
+      setIsLoading,
+      setInfo,
     });
 
     socket.current.on("restoreLogin", (userId, userName, games, allGameStats, msg) => {
