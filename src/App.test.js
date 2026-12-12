@@ -926,7 +926,7 @@ test('registers a player with trimmed profile fields and connects after success'
   expect(createSocket).toHaveBeenCalled();
 });
 
-test('reveals the opponent ship locations when the opponent quits', async () => {
+test('handles an opponent quit and returns home with updated game statistics', async () => {
   const socketInstance = {
     on: jest.fn().mockReturnThis(),
     emit: jest.fn(),
@@ -969,6 +969,12 @@ test('reveals the opponent ship locations when the opponent quits', async () => 
   expect(container.querySelectorAll('.opponent-board .carrier.loser')).toHaveLength(3);
   expect(container.querySelectorAll('.opponent-board .destroyer.loser')).toHaveLength(2);
   expect(screen.getByText('Info: Your opponent has quit, you have won!')).toBeInTheDocument();
+
+  act(() => handlerFor('home')([], { wins: 1, losses: 0, winRate: 100 }));
+  expect(screen.queryByRole('grid', { name: 'Your board' })).not.toBeInTheDocument();
+  const totalStats = within(screen.getByRole('heading', { name: 'Total Game Stats' }).parentElement);
+  expect(totalStats.getByText('Wins: 1')).toBeInTheDocument();
+  expect(totalStats.getByText('Losses: 0')).toBeInTheDocument();
 });
 
 test('offers a server-validated claim-win confirmation when the opponent disconnects', async () => {

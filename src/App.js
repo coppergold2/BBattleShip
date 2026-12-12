@@ -11,6 +11,7 @@ import { registerCombatHandlers } from './game/registerCombatHandlers';
 import { registerRestoreHandlers } from './game/registerRestoreHandlers';
 import { registerReconnectHandlers } from './game/registerReconnectHandlers';
 import { registerGameLifecycleHandlers } from './game/registerGameLifecycleHandlers';
+import { registerGameExitHandlers } from './game/registerGameExitHandlers';
 import api from './services/api';
 import { createSocket } from './services/socket';
 import packageJson from '../package.json';
@@ -348,34 +349,15 @@ const App = () => {
       logoutTasks()
       setIsLoading(false);
     })
-    socket.current.on("oquit", (msg, games, allGameStats, unhitShips) => {
-      if (msg != null) {
-        setInfo(msg);
-      }
-      revealUnhitOpponentShips(unhitShips);
-      if (games != null) {
-        setGameFinished(true);
-        setTurn(false);
-        setHomeStats((prevHomeStats) => ({
-          ...prevHomeStats,
-          lastTenGames: games,
-          allGameStats: allGameStats
-        }));
-      }
-      //socket.current.emit("oquit");
-    })
-
-    socket.current.on("home", (games, allGameStats) => {
-      if (games != null) {
-        setHomeStats((prevHomeStats) => ({
-          ...prevHomeStats,
-          lastTenGames: games,
-          allGameStats: allGameStats
-        }));
-      }
-      reset();
-      setIsLoading(false);
-    })
+    registerGameExitHandlers(socket.current, {
+      setInfo,
+      revealUnhitOpponentShips,
+      setGameFinished,
+      setTurn,
+      setHomeStats,
+      reset,
+      setIsLoading,
+    });
     socket.current.on("message", (newMessage) => {
       setMessages(prevMessages => [...prevMessages, newMessage]);
     });
