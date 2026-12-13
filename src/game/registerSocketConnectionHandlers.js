@@ -8,6 +8,7 @@ export const registerSocketConnectionHandlers = (socket, socketRef, {
   setIsLoading,
   setIsLoggedIn,
   setHomeStats,
+  setInfo,
   reset,
   logoutTasks,
 }) => {
@@ -68,5 +69,11 @@ export const registerSocketConnectionHandlers = (socket, socketRef, {
 
     setConnectionStatus('reconnecting');
     setIsLoading(false);
+  });
+
+  socket.on("gameTakenOver", () => {
+    serverRequestedSocketDisconnect.current = true;
+    reset();
+    setInfo("This game was moved or abandoned in another tab. Reconnecting your account...");
   });
 };

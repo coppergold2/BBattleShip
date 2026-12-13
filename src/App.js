@@ -218,14 +218,9 @@ const App = () => {
       setIsLoading,
       setIsLoggedIn,
       setHomeStats,
+      setInfo,
       reset,
       logoutTasks,
-    });
-
-    socket.current.on("gameTakenOver", () => {
-      serverRequestedSocketDisconnect.current = true;
-      reset();
-      setInfo("This game was moved or abandoned in another tab. Reconnecting your account...");
     });
 
     registerReconnectHandlers(socket.current, {
