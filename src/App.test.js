@@ -320,7 +320,7 @@ test('sends login credentials to the auth API and opens a socket after success',
   expect(logSpy).not.toHaveBeenCalled();
 });
 
-test('shows a blocking reconnect overlay instead of alerting on transient socket errors', async () => {
+test('distinguishes transient socket errors from authentication failures', async () => {
   const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
   const socketInstance = {
     on: jest.fn().mockReturnThis(),
@@ -369,6 +369,12 @@ test('shows a blocking reconnect overlay instead of alerting on transient socket
   expect(screen.getByRole('heading', {
     name: 'Info: This location is not available to attack',
   })).toBeInTheDocument();
+
+  act(() => {
+    connectErrorHandler({ message: 'Authentication error: Invalid token' });
+  });
+  expect(alertSpy).toHaveBeenCalledWith('Authentication error: Invalid token. Please login again');
+  expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
 });
 
 test('requests session reconciliation when the socket connects without recovery', async () => {
