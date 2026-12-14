@@ -907,6 +907,31 @@ test('shows the authentication error returned by the login API', async () => {
   expect(createSocket).not.toHaveBeenCalled();
 });
 
+test('clears authentication errors and fields when switching form modes', async () => {
+  api.post.mockRejectedValue({
+    response: { data: { message: 'Invalid email or password' } },
+  });
+  render(<App />);
+
+  await screen.findByRole('heading', { name: 'Welcome back' });
+  await userEvent.type(screen.getByLabelText('Email address'), 'player@example.com');
+  await userEvent.type(screen.getByLabelText('Password'), 'wrong-password');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Email address')).toHaveValue('');
+  expect(screen.getByLabelText('Password')).toHaveValue('');
+  await userEvent.type(screen.getByLabelText('Username'), 'Player');
+  await userEvent.type(screen.getByLabelText('Email address'), 'new@example.com');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect(screen.queryByLabelText('Username')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Email address')).toHaveValue('');
+  expect(screen.getByLabelText('Password')).toHaveValue('');
+});
+
 test('registers a player with trimmed profile fields and connects after success', async () => {
   api.post.mockResolvedValue({
     data: {

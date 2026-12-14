@@ -4,6 +4,7 @@ import Game from './components/Game'
 import Home from './components/Home'
 import HomeConfirmationDialog from './components/HomeConfirmationDialog'
 import Login from './components/Login'
+import { useAuthForm } from './components/useAuthForm';
 import ReconnectBanner from './components/ReconnectBanner'
 import { getShipPlacementPreview } from './game/shipPlacementPreview';
 import { registerPlacementHandlers } from './game/registerPlacementHandlers';
@@ -83,21 +84,16 @@ const App = () => {
     isLoadingRef.current = isLoading
   }, [isLoading])
   const [homeStats, setHomeStats] = useState({ id: "", userName: "", lastTenGames: [], allGameStats: { wins: 0, losses: 0, winRate: 0 } });
-  const [register, setRegister] = useState(false);
-  const [authError, setAuthError] = useState("");
-  const [form, setForm] = useState({
-    username: "",
-    email: "",
-    password: ""
-  })
-  const resetForm = () => {
-    setForm({
-      username: "",
-      email: "",
-      password: ""
-    });
-    setAuthError("");
-  };
+  const {
+    register,
+    authError,
+    setAuthError,
+    form,
+    resetForm,
+    handleNewUserClick,
+    handleBackClick,
+    handleFormChange,
+  } = useAuthForm();
   const revealUnhitOpponentShips = (unhitShips) => {
     if (!unhitShips) return;
 
@@ -520,24 +516,10 @@ const App = () => {
 
   // }
 
-  const handleNewUserClick = () => {
-    if (register === false) {
-      setRegister(true)
-      resetForm()
-    }
-  }
-
   const handleInputChange = (msg) => {
     setInput(msg);
   }
 
-  const handleFormChange = (e) => {
-    setAuthError("");
-    setForm({
-      ...form,
-      [e.target.name]: e.target.value
-    })
-  }
   const handleCellHover = (index) => {
     setHoveredCell(index);
   }
@@ -650,12 +632,6 @@ const App = () => {
   };
 
 
-  const handleBackClick = () => {
-    setRegister(false);
-    setAuthError("");
-    resetForm()
-  };
-
   const isReconnecting = connectionStatus === 'reconnecting';
 
   return (
@@ -766,7 +742,6 @@ const App = () => {
           handleRegister={handleRegister}
           handleNewUserClick={handleNewUserClick}
           handleBackClick={handleBackClick}
-          setRegister={setRegister}
           form={form}
           register={register}
           authError={authError}
