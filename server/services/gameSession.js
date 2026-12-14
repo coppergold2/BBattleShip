@@ -1,4 +1,4 @@
-const { v4: uuidv4 } = require('uuid');
+const { randomUUID } = require('node:crypto');
 
 function generateRoomCode(length = 6) {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/1/0
@@ -15,7 +15,7 @@ function createGameSession(gameRooms, { isSinglePlayer = false, playerId, socket
         roomCode = generateRoomCode();
     } while (gameRooms[roomCode]); // avoid collision
 
-    const gameId = uuidv4();
+    const gameId = randomUUID();
 
     gameRooms[roomCode] = {
         gameId,
