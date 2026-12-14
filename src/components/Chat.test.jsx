@@ -16,8 +16,8 @@ test('labels player, opponent, and admin messages distinctly and shows 24-hour t
       input=""
       multiPlayer
       userName="Player"
-      sendMessage={jest.fn()}
-      handleInputChange={jest.fn()}
+      sendMessage={vi.fn()}
+      handleInputChange={vi.fn()}
     />
   );
 
@@ -30,8 +30,8 @@ test('labels player, opponent, and admin messages distinctly and shows 24-hour t
 });
 
 test('sends a message on Enter and from the Send button', () => {
-  const sendMessage = jest.fn();
-  const handleInputChange = jest.fn();
+  const sendMessage = vi.fn();
+  const handleInputChange = vi.fn();
   render(
     <Chat
       messages={[]}
@@ -59,8 +59,8 @@ test('hides the message composer outside multiplayer games', () => {
       input=""
       multiPlayer={false}
       userName="Player"
-      sendMessage={jest.fn()}
-      handleInputChange={jest.fn()}
+      sendMessage={vi.fn()}
+      handleInputChange={vi.fn()}
     />
   );
 
@@ -69,6 +69,6 @@ test('hides the message composer outside multiplayer games', () => {
 });
 
 test('limits the composer to the server message length', () => {
-  render(<Chat messages={[]} input="" multiPlayer userName="Player" sendMessage={jest.fn()} handleInputChange={jest.fn()} />);
+  render(<Chat messages={[]} input="" multiPlayer userName="Player" sendMessage={vi.fn()} handleInputChange={vi.fn()} />);
   expect(screen.getByPlaceholderText('Type here')).toHaveAttribute('maxLength', '1000');
 });

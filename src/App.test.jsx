@@ -1,26 +1,26 @@
 /* Board and ship graphics do not expose semantic selectors; these tests verify their rendered classes. */
 /* eslint-disable testing-library/no-container, testing-library/no-node-access */
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import packageJson from '../package.json';
 import api from './services/api';
 import { createSocket } from './services/socket';
 
-jest.mock('./services/api', () => ({
+vi.mock('./services/api', () => ({
   __esModule: true,
   default: {
-    get: jest.fn(),
-    post: jest.fn(),
+    get: vi.fn(),
+    post: vi.fn(),
   },
 }));
 
-jest.mock('./services/socket', () => ({
-  createSocket: jest.fn(() => ({
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+vi.mock('./services/socket', () => ({
+  createSocket: vi.fn(() => ({
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   })),
 }));
 
@@ -39,34 +39,265 @@ beforeEach(() => {
   api.post.mockReset();
   createSocket.mockReset();
   createSocket.mockImplementation(() => ({
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   }));
 });
 
 afterEach(() => {
-  jest.useRealTimers();
-  jest.restoreAllMocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 test('checks the API session and shows the login form when signed out', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   render(<App />);
 
   expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+  expect(errorSpy).not.toHaveBeenCalled();
   expect(screen.getByText(`Version ${packageJson.version}`)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'View Source on GitHub' })).toHaveStyle({ color: '#dfff00' });
   const releaseNotes = screen.getByRole('link', {
     name: `Version ${packageJson.version} release notes (opens in a new tab)`,
   });
-  expect(releaseNotes).toHaveAttribute('href', `${process.env.PUBLIC_URL || ''}/release-notes.html`);
+  expect(releaseNotes).toHaveAttribute('href', `${import.meta.env.BASE_URL}release-notes.html`);
   expect(releaseNotes).toHaveAttribute('target', '_blank');
   expect(releaseNotes).toHaveAttribute('rel', 'noopener noreferrer');
   expect(api.get).toHaveBeenCalledWith('/api/auth/session');
 });
 
+test('reports unexpected session restoration errors', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  api.get.mockRejectedValue(new Error('Network error'));
+  render(<App />);
+
+  await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('Failed to restore session:', 'Network error'));
+  expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+});
+
+test('keyboard placement previews and blocks invalid positions before sending a valid placement', async () => {
+  const user = userEvent.setup();
+  const socketInstance = {
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
+  };
+  createSocket.mockReturnValue(socketInstance);
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('selectShip')('destroyer');
+  });
+  const firstCell = screen.getByRole('gridcell', { name: 'Row 1, column 1, empty, place destroyer' });
+  act(() => firstCell.focus());
+  await user.keyboard('{End}');
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 10, empty, place destroyer' }))
+    .toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('status')).toHaveTextContent('This ship cannot be placed here.');
+  await user.keyboard('{Enter}');
+  expect(socketInstance.emit).not.toHaveBeenCalledWith('shipPlacement', 9);
+  await user.keyboard('{ArrowLeft}{Enter}');
+  expect(socketInstance.emit).toHaveBeenCalledWith('shipPlacement', 8);
+});
+
+test('applies placement, replacement, rejection, flip and random placement updates', async () => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('selectShip')('destroyer');
+    handlerFor('flip')(true);
+    handlerFor('shipPlacementRejected')('Placement rejected');
+  });
+  expect(screen.getByRole('button', { name: 'Flip to Horizontal' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'destroyer, 2 cells' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('status')).toHaveTextContent('Placement rejected');
+
+  act(() => handlerFor('shipPlacement')([0, 10], 'destroyer'));
+  expect(screen.queryByRole('button', { name: 'destroyer, 2 cells' })).not.toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, destroyer ship, select ship to reposition' })).toBeInTheDocument();
+
+  act(() => handlerFor('shipReplacement')([0, 10], 'destroyer', 0));
+  expect(screen.getByRole('button', { name: 'destroyer, 2 cells' })).toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, empty, select a ship first' })).toBeInTheDocument();
+
+  act(() => handlerFor('randomresult')({
+    carrier: [0, 1, 2, 3, 4],
+    battleship: [10, 11, 12, 13],
+    cruiser: [20, 21, 22],
+    submarine: [30, 31, 32],
+    destroyer: [40, 41],
+  }));
+  expect(screen.queryByRole('group', { name: 'Select a ship' })).not.toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 5, column 1, destroyer ship, select ship to reposition' })).toBeInTheDocument();
+  expect(screen.getByText('Info: Start the game if you are ready')).toBeInTheDocument();
+});
+
+test('restarts a round while keeping the placed ships', async () => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('shipPlacement')([0, 1], 'destroyer');
+    handlerFor('start')();
+    handlerFor('turn')();
+    handlerFor('hit')(20, 1);
+    handlerFor('ohit')(0, 1);
+  });
+  expect(screen.getByRole('grid', { name: 'Opponent board' })).toBeInTheDocument();
+  expect(screen.getAllByText('Number of Hits: 1')).toHaveLength(2);
+
+  act(() => handlerFor('restartGame')());
+
+  expect(screen.queryByRole('grid', { name: 'Opponent board' })).not.toBeInTheDocument();
+  expect(screen.getByText("Info: Your ships are ready. Start the new game when you're ready.")).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Start Game' })).toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, destroyer ship, select ship to reposition' })).toBeInTheDocument();
+  expect(screen.queryByText('Number of Hits: 1')).not.toBeInTheDocument();
+
+  act(() => {
+    handlerFor('start')();
+    handlerFor('turn')();
+  });
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, destroyer ship' })).toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 3, column 1, not attacked, attack' })).toBeInTheDocument();
+});
+
+test('applies combat updates to both boards, counters and turn', async () => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('shipPlacement')([0, 1], 'destroyer');
+    handlerFor('start')();
+    handlerFor('turn')();
+    handlerFor('hit')(20, 1);
+    handlerFor('destroy')(['cruiser', [20, 21, 22]]);
+    handlerFor('miss')(30, 2);
+    handlerFor('ohit')(0, 3);
+    handlerFor('omiss')(10, 4);
+    handlerFor('updatePossHitLocation')([40]);
+  });
+
+  const playerGrid = within(screen.getByRole('grid', { name: 'Your board' }));
+  const opponentGrid = within(screen.getByRole('grid', { name: 'Opponent board' }));
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 1, destroyer ship, hit' })).toBeInTheDocument();
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 2, column 1, empty, miss' })).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 3, column 1, hit, cruiser sunk' })).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 4, column 1, miss' })).toBeInTheDocument();
+  expect(screen.getByText('Number of Hits: 1')).toBeInTheDocument();
+  expect(screen.getByText('Number of Misses: 2')).toBeInTheDocument();
+  expect(screen.getByText('Number of Hits: 3')).toBeInTheDocument();
+  expect(screen.getByText('Number of Misses: 4')).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 5, column 1, not attacked' }))
+    .toHaveAttribute('aria-disabled', 'true');
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 5, column 1, empty' })).toHaveClass('possHit');
+
+  act(() => {
+    handlerFor('updatePossHitLocation')([41]);
+    handlerFor('turn')();
+  });
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 5, column 1, empty' })).not.toHaveClass('possHit');
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 5, column 2, empty' })).toHaveClass('possHit');
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 5, column 1, not attacked, attack' }))
+    .toHaveAttribute('aria-disabled', 'false');
+});
+
+test.each([
+  ['win', 'You won!', { wins: 1, losses: 0, winRate: 100 }],
+  ['owin', 'Your opponent has won, you loss', { wins: 0, losses: 1, winRate: 0 }],
+])('applies the %s result and retains updated statistics', async (event, result, totals) => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const handlerFor = (name) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === name)[1];
+
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('start')();
+    handlerFor('turn')();
+    if (event === 'win') {
+      handlerFor(event)(result, [], totals);
+    } else {
+      handlerFor(event)({ carrier: [10, 11] }, [], totals);
+    }
+  });
+
+  expect(screen.getByText(`Info: ${result}`)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Play again' })).toBeInTheDocument();
+  const opponentGrid = within(screen.getByRole('grid', { name: 'Opponent board' }));
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 1, column 1, not attacked' }))
+    .toHaveAttribute('aria-disabled', 'true');
+  expect(opponentGrid.queryAllByRole('gridcell', { name: 'Row 2, column 1, carrier revealed' }))
+    .toHaveLength(event === 'owin' ? 1 : 0);
+  act(() => handlerFor('home')(null));
+  const totalStats = within(screen.getByRole('heading', { name: 'Total Game Stats' }).parentElement);
+  expect(totalStats.getByText(`Wins: ${totals.wins}`)).toBeInTheDocument();
+  expect(totalStats.getByText(`Losses: ${totals.losses}`)).toBeInTheDocument();
+});
+
 test('sends login credentials to the auth API and opens a socket after success', async () => {
+  const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   api.post.mockResolvedValue({
     data: {
       id: 'user-id',
@@ -89,15 +320,20 @@ test('sends login credentials to the auth API and opens a socket after success',
     });
   });
   expect(createSocket).toHaveBeenCalled();
+  const socketInstance = createSocket.mock.results[0].value;
+  const singlePlayerHandler = socketInstance.on.mock.calls.find(([event]) => event === 'singleplayer')[1];
+  act(() => singlePlayerHandler());
+  await userEvent.type(screen.getByPlaceholderText('Enter command'), 'private command');
+  expect(logSpy).not.toHaveBeenCalled();
 });
 
-test('shows a blocking reconnect overlay instead of alerting on transient socket errors', async () => {
-  const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
+test('distinguishes transient socket errors from authentication failures', async () => {
+  const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
   const socketInstance = {
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -140,6 +376,12 @@ test('shows a blocking reconnect overlay instead of alerting on transient socket
   expect(screen.getByRole('heading', {
     name: 'Info: This location is not available to attack',
   })).toBeInTheDocument();
+
+  act(() => {
+    connectErrorHandler({ message: 'Authentication error: Invalid token' });
+  });
+  expect(alertSpy).toHaveBeenCalledWith('Authentication error: Invalid token. Please login again');
+  expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
 });
 
 test('requests session reconciliation when the socket connects without recovery', async () => {
@@ -147,10 +389,10 @@ test('requests session reconciliation when the socket connects without recovery'
     id: 'socket-id',
     recovered: false,
     connected: true,
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -192,10 +434,10 @@ test('offers a reconnect action when a disconnected game is available', async ()
     id: 'socket-id',
     recovered: false,
     connected: true,
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -236,8 +478,22 @@ test('offers a reconnect action when a disconnected game is available', async ()
   await userEvent.click(screen.getByRole('button', { name: 'Minimize' }));
   expect(screen.getByRole('region', { name: 'Reconnect banner minimized' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Show reconnect options' })).toHaveAttribute('aria-expanded', 'false');
+  act(() => {
+    handlerFor('reconnectAvailable')({ activeElsewhere: true, roomCode: 'active-room', finished: true });
+  });
+  expect(screen.getByRole('button', { name: 'Show reconnect options' })).toHaveAttribute('aria-expanded', 'false');
   await userEvent.click(screen.getByRole('button', { name: 'Show reconnect options' }));
+  expect(screen.getByRole('region', { name: 'Your completed game is open in another tab' })).toBeInTheDocument();
+  act(() => {
+    handlerFor('reconnectAvailable')({ activeElsewhere: true, roomCode: 'active-room' });
+  });
   expect(screen.getByRole('region', { name: 'Your game is open in another tab' })).toBeInTheDocument();
+  act(() => handlerFor('connect_error')(new Error('temporary error')));
+  expect(screen.getByRole('button', { name: 'Reconnect in this tab' })).toBeDisabled();
+  act(() => {
+    handlerFor('reconnectAvailable')({ activeElsewhere: true, roomCode: 'active-room' });
+  });
+  expect(screen.getByRole('button', { name: 'Reconnect in this tab' })).toBeEnabled();
 
   act(() => {
     handlerFor('reconnectDismissed')({ roomCode: 'different-room' });
@@ -295,6 +551,7 @@ test('offers a reconnect action when a disconnected game is available', async ()
   expect(screen.getByRole('region', { name: 'Your game is open in another tab' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Reconnect in this tab' })).toBeInTheDocument();
 
+  await userEvent.click(screen.getByRole('button', { name: 'Minimize' }));
   act(() => {
     handlerFor('reconnectClaimed')({ roomCode: 'new-room', finished: false });
     handlerFor('restoreLogin')(
@@ -307,6 +564,7 @@ test('offers a reconnect action when a disconnected game is available', async ()
     handlerFor('reconnectDismissed')({ roomCode: 'finished-room' });
   });
   expect(screen.getByRole('region', { name: 'Your game is open in another tab' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Minimize' })).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByRole('button', { name: 'Reconnect in this tab' })).toBeInTheDocument();
 
   act(() => {
@@ -314,25 +572,44 @@ test('offers a reconnect action when a disconnected game is available', async ()
   });
   expect(screen.queryByRole('button', { name: 'Reconnect in this tab' })).not.toBeInTheDocument();
 
+  act(() => handlerFor('reconnectAvailable')({ roomCode: 'expired-room' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Minimize' }));
+  act(() => handlerFor('reconnectUnavailable')('That game is no longer available.'));
+  expect(screen.queryByRole('region', { name: 'Reconnect banner minimized' })).not.toBeInTheDocument();
+  expect(screen.getByText('Info: That game is no longer available.')).toBeInTheDocument();
+  act(() => handlerFor('reconnectAvailable')({ roomCode: 'expired-room' }));
+  expect(screen.getByRole('button', { name: 'Minimize' })).toHaveAttribute('aria-expanded', 'true');
+  act(() => handlerFor('reconnectDismissed')({ roomCode: 'expired-room' }));
+
   await userEvent.click(screen.getByRole('button', { name: 'Single Player vs Computer' }));
   expect(socketInstance.emit).toHaveBeenLastCalledWith('requestGameStart', 'singleplayer');
 
   socketInstance.connected = true;
-  act(() => {
-    handlerFor('gameStartConfirmationRequired')({
-      mode: 'singleplayer',
-      roomCode: 'previous-room',
-      activeElsewhere: true,
-      inProgress: true,
-    });
-  });
+  const confirmation = {
+    mode: 'singleplayer',
+    roomCode: 'previous-room',
+    activeElsewhere: true,
+    inProgress: true,
+  };
+  act(() => handlerFor('gameStartConfirmationRequired')(confirmation));
   expect(screen.getByRole('dialog')).toHaveTextContent('Your game is still active in another tab.');
-  expect(screen.getByRole('button', { name: 'Keep previous game' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Keep previous game' })).toHaveFocus();
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(socketInstance.emit).not.toHaveBeenCalledWith('abandonGameAndStart', expect.anything());
+  act(() => handlerFor('gameStartConfirmationRequired')(confirmation));
+  fireEvent.click(screen.getByRole('dialog'));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(socketInstance.emit).not.toHaveBeenCalledWith('abandonGameAndStart', expect.anything());
+  act(() => handlerFor('gameStartConfirmationRequired')(confirmation));
   await userEvent.click(screen.getByRole('button', { name: 'Abandon & start single-player' }));
   expect(socketInstance.emit).toHaveBeenLastCalledWith('abandonGameAndStart', {
     mode: 'singleplayer',
     roomCode: 'previous-room',
   });
+  act(() => handlerFor('startGameError')('The game could not be started.'));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Info: The game could not be started.' })).toBeInTheDocument();
 });
 
 test('resumes single-player ship placement after an unexpected disconnect', async () => {
@@ -340,10 +617,10 @@ test('resumes single-player ship placement after an unexpected disconnect', asyn
     id: 'socket-id',
     recovered: false,
     connected: true,
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -426,6 +703,45 @@ test('resumes single-player ship placement after an unexpected disconnect', asyn
 });
 
 test.each([
+  [true, 'Your game room with Opponent was restored.'],
+  [false, 'Your game room was restored. Waiting for another player.'],
+])('restores a multiplayer waiting room (opponent connected: %s)', async (opponentConnected, message) => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const restoreWaitingRoom = socketInstance.on.mock.calls
+    .find(([event]) => event === 'restoreWaitingRoom')[1];
+
+  act(() => restoreWaitingRoom({
+    player: {
+      id: 'user-id',
+      userName: 'Player',
+      shipLoc: { destroyer: [0, 10], cruiser: [] },
+      activeShip: 'cruiser',
+      isFlipped: true,
+    },
+    isSinglePlayer: false,
+    messages: [],
+    opponentConnected,
+    opponentUserName: 'Opponent',
+  }));
+  expect(screen.getByText(`Info: ${message}`)).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'BattleShip Two Player Mode' })).toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, destroyer ship, select ship to reposition' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'cruiser, 3 cells' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Flip to Horizontal' })).toBeInTheDocument();
+  expect(document.title).toBe('BattleShip - Player');
+});
+
+test.each([
   [true, 'Your game is complete. You won!'],
   [false, 'Your game is complete. You lost.'],
 ])('restores a completed game with its final result (won: %s)', async (won, resultMessage) => {
@@ -433,10 +749,10 @@ test.each([
     id: 'socket-id',
     recovered: false,
     connected: true,
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -458,6 +774,9 @@ test.each([
   const handlerFor = (event) => socketInstance.on.mock.calls
     .find(([registeredEvent]) => registeredEvent === event)[1];
   const playerBoard = Array(100).fill(0);
+  playerBoard[0] = 2;
+  playerBoard[1] = 4;
+  playerBoard[5] = 3;
   const shipLoc = {
     carrier: [0, 1, 2, 3, 4],
     battleship: [],
@@ -481,7 +800,7 @@ test.each([
       opponentHits: 3,
       opponentMisses: 4,
       allMissLocations: [30],
-      destroyedShips: {},
+      destroyedShips: { destroyer: [20, 21] },
       won,
       unhitShips: won ? null : { carrier: [10, 11, 12, 13, 14] },
       resultMessage,
@@ -492,19 +811,61 @@ test.each([
   expect(container.querySelectorAll('.player-board .carrier')).toHaveLength(5);
   expect(container.querySelectorAll('.opponent-board .carrier.loser'))
     .toHaveLength(won ? 0 : 5);
+  const playerGrid = within(screen.getByRole('grid', { name: 'Your board' }));
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 1, carrier ship, hit' })).toBeInTheDocument();
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 2, carrier ship, hit' })).toBeInTheDocument();
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 6, empty, miss' })).toBeInTheDocument();
+  const opponentGrid = within(screen.getByRole('grid', { name: 'Opponent board' }));
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 3, column 1, hit, destroyer sunk' })).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 4, column 1, miss' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Home' }));
   expect(screen.getByRole('dialog')).toHaveTextContent('Return to Home?');
   expect(screen.getByRole('dialog')).not.toHaveTextContent('Leave this match?');
+});
+
+test('restores board state and turn for an in-progress game', async () => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const restoreGame = socketInstance.on.mock.calls.find(([event]) => event === 'restoreGame')[1];
+  const board = Array(100).fill(0);
+  board[0] = 2;
+
+  act(() => restoreGame({
+    id: 'user-id',
+    userName: 'Player',
+    board,
+    shipLoc: { carrier: [0, 1, 2, 3, 4] },
+    allHitLocations: [20],
+    numHits: 1,
+    numMisses: 1,
+  }, true, [], 1, 0, [30], { destroyer: [20, 21] }, true));
+
+  expect(screen.getByText("Info: Reconnected to the game. Check chat for messages — it's your turn to go.")).toBeInTheDocument();
+  const playerGrid = within(screen.getByRole('grid', { name: 'Your board' }));
+  expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 1, carrier ship, hit' })).toBeInTheDocument();
+  const opponentGrid = within(screen.getByRole('grid', { name: 'Opponent board' }));
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 3, column 1, hit, destroyer sunk' })).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 4, column 1, miss' })).toBeInTheDocument();
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 5, column 1, not attacked, attack' })).toBeInTheDocument();
 });
 
 test('keeps the last online count visible during a transient disconnect', async () => {
   const socketInstance = {
     id: 'socket-id',
     recovered: false,
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -553,6 +914,67 @@ test('shows the authentication error returned by the login API', async () => {
   expect(createSocket).not.toHaveBeenCalled();
 });
 
+test('keeps the session after a logout error and signs out on retry', async () => {
+  const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+  const socketInstance = {
+    id: 'socket-id',
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
+  };
+  createSocket.mockReturnValue(socketInstance);
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  api.post
+    .mockRejectedValueOnce({ response: { data: { message: 'Please try again' } } })
+    .mockResolvedValueOnce({});
+  render(<App />);
+
+  const logoutButton = await screen.findByRole('button', { name: 'Logout' });
+  await userEvent.click(logoutButton);
+  await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Logout error: Please try again'));
+  expect(screen.getByRole('button', { name: 'Logout' })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+  expect(socketInstance.disconnect).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Logout' }));
+  expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+  expect(api.post).toHaveBeenCalledWith('/api/auth/logout', { socketId: 'socket-id' });
+  expect(socketInstance.disconnect).toHaveBeenCalledTimes(1);
+});
+
+test('clears authentication errors and fields when switching form modes', async () => {
+  api.post.mockRejectedValue({
+    response: { data: { message: 'Invalid email or password' } },
+  });
+  render(<App />);
+
+  await screen.findByRole('heading', { name: 'Welcome back' });
+  await userEvent.type(screen.getByLabelText('Email address'), 'player@example.com');
+  await userEvent.type(screen.getByLabelText('Password'), 'wrong-password');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Email address')).toHaveValue('');
+  expect(screen.getByLabelText('Password')).toHaveValue('');
+  await userEvent.type(screen.getByLabelText('Username'), 'Player');
+  await userEvent.type(screen.getByLabelText('Email address'), 'new@example.com');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect(screen.queryByLabelText('Username')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Email address')).toHaveValue('');
+  expect(screen.getByLabelText('Password')).toHaveValue('');
+});
+
 test('registers a player with trimmed profile fields and connects after success', async () => {
   api.post.mockResolvedValue({
     data: {
@@ -581,12 +1003,12 @@ test('registers a player with trimmed profile fields and connects after success'
   expect(createSocket).toHaveBeenCalled();
 });
 
-test('reveals the opponent ship locations when the opponent quits', async () => {
+test('handles an opponent quit and returns home with updated game statistics', async () => {
   const socketInstance = {
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -624,14 +1046,20 @@ test('reveals the opponent ship locations when the opponent quits', async () => 
   expect(container.querySelectorAll('.opponent-board .carrier.loser')).toHaveLength(3);
   expect(container.querySelectorAll('.opponent-board .destroyer.loser')).toHaveLength(2);
   expect(screen.getByText('Info: Your opponent has quit, you have won!')).toBeInTheDocument();
+
+  act(() => handlerFor('home')([], { wins: 1, losses: 0, winRate: 100 }));
+  expect(screen.queryByRole('grid', { name: 'Your board' })).not.toBeInTheDocument();
+  const totalStats = within(screen.getByRole('heading', { name: 'Total Game Stats' }).parentElement);
+  expect(totalStats.getByText('Wins: 1')).toBeInTheDocument();
+  expect(totalStats.getByText('Losses: 0')).toBeInTheDocument();
 });
 
 test('offers a server-validated claim-win confirmation when the opponent disconnects', async () => {
   const socketInstance = {
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({

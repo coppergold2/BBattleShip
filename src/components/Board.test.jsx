@@ -1,6 +1,7 @@
 /* Board cells have no semantic selectors; tests exercise individual rendered cells. */
 /* eslint-disable testing-library/no-container, testing-library/no-node-access */
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import Board from './Board';
 
 const firePointerClick = (element, pointerType) => {
@@ -19,7 +20,7 @@ const emptyCells = () => Array.from({ length: 100 }, () => ({
 }));
 
 test('places a ship immediately when clicked with a mouse', () => {
-  const handleShipPlacement = jest.fn();
+  const handleShipPlacement = vi.fn();
   const { container } = render(
     <Board
       className="player-board"
@@ -30,9 +31,9 @@ test('places a ship immediately when clicked with a mouse', () => {
       shipLocHover={new Set([10, 11])}
       shipPlacementValid={true}
       handleShipPlacement={handleShipPlacement}
-      handleShipHover={jest.fn()}
-      handleShipHoverOut={jest.fn()}
-      handleShipReplacement={jest.fn()}
+      handleShipHover={vi.fn()}
+      handleShipHoverOut={vi.fn()}
+      handleShipReplacement={vi.fn()}
     />
   );
 
@@ -42,7 +43,7 @@ test('places a ship immediately when clicked with a mouse', () => {
 });
 
 test('requires a second tap on the same cell to place a ship on touch input', () => {
-  const handleShipPlacement = jest.fn();
+  const handleShipPlacement = vi.fn();
   const { container } = render(
     <Board
       className="player-board"
@@ -53,9 +54,9 @@ test('requires a second tap on the same cell to place a ship on touch input', ()
       shipLocHover={new Set([10, 11])}
       shipPlacementValid={true}
       handleShipPlacement={handleShipPlacement}
-      handleShipHover={jest.fn()}
-      handleShipHoverOut={jest.fn()}
-      handleShipReplacement={jest.fn()}
+      handleShipHover={vi.fn()}
+      handleShipHoverOut={vi.fn()}
+      handleShipReplacement={vi.fn()}
     />
   );
   const targetCell = container.querySelectorAll('.player-board .cell')[10];
@@ -70,7 +71,7 @@ test('requires a second tap on the same cell to place a ship on touch input', ()
 });
 
 test('does not place a ship from an invalid touch draft', () => {
-  const handleShipPlacement = jest.fn();
+  const handleShipPlacement = vi.fn();
   const { container } = render(
     <Board
       className="player-board"
@@ -81,9 +82,9 @@ test('does not place a ship from an invalid touch draft', () => {
       shipLocHover={new Set([10])}
       shipPlacementValid={false}
       handleShipPlacement={handleShipPlacement}
-      handleShipHover={jest.fn()}
-      handleShipHoverOut={jest.fn()}
-      handleShipReplacement={jest.fn()}
+      handleShipHover={vi.fn()}
+      handleShipHoverOut={vi.fn()}
+      handleShipReplacement={vi.fn()}
     />
   );
   const invalidCell = container.querySelectorAll('.player-board .cell')[10];
@@ -117,7 +118,7 @@ test('shows server placement rejections as non-blocking status feedback', () => 
 test('allows selecting an already placed ship for replacement', () => {
   const cells = emptyCells();
   cells[10].shipName = 'destroyer';
-  const handleShipReplacement = jest.fn();
+  const handleShipReplacement = vi.fn();
   const { container } = render(
     <Board
       className="player-board"
@@ -135,7 +136,7 @@ test('allows selecting an already placed ship for replacement', () => {
 });
 
 test('attacks immediately when clicked with a mouse and prevents attacks outside the player turn', () => {
-  const handleCellClick = jest.fn();
+  const handleCellClick = vi.fn();
   const { container, rerender } = render(
     <Board
       className="opponent-board"
@@ -144,8 +145,8 @@ test('attacks immediately when clicked with a mouse and prevents attacks outside
       obCellClass={emptyCells()}
       stats={{ numHits: 1, numMisses: 2, onumHits: 3, onumMisses: 4 }}
       handleCellClick={handleCellClick}
-      handleCellHoverOut={jest.fn()}
-      handleCellHover={jest.fn()}
+      handleCellHoverOut={vi.fn()}
+      handleCellHover={vi.fn()}
     />
   );
   const targetCell = container.querySelectorAll('.opponent-board .cell')[5];
@@ -161,8 +162,8 @@ test('attacks immediately when clicked with a mouse and prevents attacks outside
       obCellClass={emptyCells()}
       stats={{ numHits: 1, numMisses: 2, onumHits: 3, onumMisses: 4 }}
       handleCellClick={handleCellClick}
-      handleCellHoverOut={jest.fn()}
-      handleCellHover={jest.fn()}
+      handleCellHoverOut={vi.fn()}
+      handleCellHover={vi.fn()}
     />
   );
 
@@ -171,15 +172,15 @@ test('attacks immediately when clicked with a mouse and prevents attacks outside
 });
 
 test('highlights a hovered opponent cell as an attack target', () => {
-  const handleCellHover = jest.fn();
+  const handleCellHover = vi.fn();
   const boardProps = {
     className: 'opponent-board',
     turn: true,
     pbCellClass: emptyCells(),
     obCellClass: emptyCells(),
     stats: { numHits: 1, numMisses: 2, onumHits: 3, onumMisses: 4 },
-    handleCellClick: jest.fn(),
-    handleCellHoverOut: jest.fn(),
+    handleCellClick: vi.fn(),
+    handleCellHoverOut: vi.fn(),
     handleCellHover,
   };
   const { container, rerender } = render(
@@ -199,8 +200,8 @@ test('highlights a hovered opponent cell as an attack target', () => {
 });
 
 test('tracks opponent-cell hover while the AI has the turn', () => {
-  const handleCellHover = jest.fn();
-  const handleCellHoverOut = jest.fn();
+  const handleCellHover = vi.fn();
+  const handleCellHoverOut = vi.fn();
   const opponentCells = emptyCells();
   opponentCells[6].miss = true;
   const boardProps = {
@@ -209,7 +210,7 @@ test('tracks opponent-cell hover while the AI has the turn', () => {
     pbCellClass: emptyCells(),
     obCellClass: opponentCells,
     stats: { numHits: 1, numMisses: 2, onumHits: 3, onumMisses: 4 },
-    handleCellClick: jest.fn(),
+    handleCellClick: vi.fn(),
     handleCellHoverOut,
     handleCellHover,
   };
@@ -238,8 +239,8 @@ test('tracks opponent-cell hover while the AI has the turn', () => {
 test('shows unavailable attack feedback on touch, but not on mouse hover', () => {
   const opponentCells = emptyCells();
   opponentCells[5].miss = true;
-  const handleCellClick = jest.fn();
-  const handleCellHover = jest.fn();
+  const handleCellClick = vi.fn();
+  const handleCellHover = vi.fn();
   const boardProps = {
     className: 'opponent-board',
     turn: true,
@@ -247,7 +248,7 @@ test('shows unavailable attack feedback on touch, but not on mouse hover', () =>
     obCellClass: opponentCells,
     stats: { numHits: 1, numMisses: 2, onumHits: 3, onumMisses: 4 },
     handleCellClick,
-    handleCellHoverOut: jest.fn(),
+    handleCellHoverOut: vi.fn(),
     handleCellHover,
   };
   const { container, rerender } = render(
@@ -276,7 +277,7 @@ test('shows unavailable attack feedback on touch, but not on mouse hover', () =>
 });
 
 test('requires a second tap on the same cell to attack on touch input', () => {
-  const handleCellClick = jest.fn();
+  const handleCellClick = vi.fn();
   const { container } = render(
     <Board
       className="opponent-board"
@@ -285,8 +286,8 @@ test('requires a second tap on the same cell to attack on touch input', () => {
       obCellClass={emptyCells()}
       stats={{ numHits: 1, numMisses: 2, onumHits: 3, onumMisses: 4 }}
       handleCellClick={handleCellClick}
-      handleCellHoverOut={jest.fn()}
-      handleCellHover={jest.fn()}
+      handleCellHoverOut={vi.fn()}
+      handleCellHover={vi.fn()}
     />
   );
   const cells = container.querySelectorAll('.opponent-board .cell');
@@ -307,7 +308,7 @@ test('requires a second tap on the same cell to attack on touch input', () => {
 });
 
 test('ignores touch-emulated hover during the AI turn so the first tap after it is not pre-highlighted', () => {
-  const handleCellHover = jest.fn();
+  const handleCellHover = vi.fn();
   const { container } = render(
     <Board
       className="opponent-board"
@@ -315,8 +316,8 @@ test('ignores touch-emulated hover during the AI turn so the first tap after it 
       pbCellClass={emptyCells()}
       obCellClass={emptyCells()}
       stats={{ numHits: 1, numMisses: 2, onumHits: 3, onumMisses: 4 }}
-      handleCellClick={jest.fn()}
-      handleCellHoverOut={jest.fn()}
+      handleCellClick={vi.fn()}
+      handleCellHoverOut={vi.fn()}
       handleCellHover={handleCellHover}
     />
   );
@@ -328,4 +329,91 @@ test('ignores touch-emulated hover during the AI turn so the first tap after it 
   fireEvent.mouseEnter(targetCell);
 
   expect(handleCellHover).not.toHaveBeenCalled();
+});
+
+test('touch focus does not preview an opponent cell before a tap', () => {
+  const handleCellHover = vi.fn();
+  render(
+    <Board className="opponent-board" turn={true} obCellClass={emptyCells()}
+      stats={{ numHits: 0, numMisses: 0, onumHits: 0, onumMisses: 0 }}
+      handleCellClick={vi.fn()} handleCellHoverOut={vi.fn()} handleCellHover={handleCellHover} />
+  );
+  const target = screen.getByRole('gridcell', { name: 'Row 1, column 1, not attacked, attack' });
+  const pointerDown = createEvent.pointerDown(target);
+  Object.defineProperty(pointerDown, 'pointerType', { value: 'touch' });
+  fireEvent(target, pointerDown);
+  vi.spyOn(target, 'matches').mockReturnValue(false);
+  fireEvent.focus(target);
+  expect(handleCellHover).not.toHaveBeenCalled();
+  firePointerClick(target, 'touch');
+  expect(handleCellHover).toHaveBeenCalledWith(0);
+  expect(target).toHaveClass('attack-draft');
+});
+
+test('navigates and places or repositions ships with the keyboard', async () => {
+  const user = userEvent.setup();
+  const cells = emptyCells();
+  cells[11].shipName = 'destroyer';
+  const handleShipHover = vi.fn();
+  const handleShipPlacement = vi.fn();
+  const handleShipReplacement = vi.fn();
+  render(
+    <Board className="player-board" turn={null} pbCellClass={cells} activeShip="carrier"
+      shipLocHover={new Set([0])} shipPlacementValid={true}
+      handleShipHover={handleShipHover} handleShipHoverOut={vi.fn()}
+      handleShipPlacement={handleShipPlacement} handleShipReplacement={handleShipReplacement} />
+  );
+
+  const grid = screen.getByRole('grid', { name: 'Your board' });
+  expect(grid).toHaveAccessibleDescription(/arrow keys/i);
+  const first = screen.getByRole('gridcell', { name: /Row 1, column 1, empty, place carrier/i });
+  await user.tab();
+  expect(first).toHaveFocus();
+  expect(handleShipHover).toHaveBeenCalledWith(0);
+  await user.keyboard('{Enter}');
+  expect(handleShipPlacement).toHaveBeenCalledWith(0);
+  await user.keyboard('{ArrowRight}{ArrowDown}');
+  const placed = screen.getByRole('gridcell', { name: /Row 2, column 2, destroyer ship/i });
+  expect(placed).toHaveFocus();
+  await user.keyboard(' ');
+  expect(handleShipReplacement).toHaveBeenCalledWith('destroyer', 11);
+  await user.keyboard('{End}{ArrowRight}');
+  expect(screen.getByRole('gridcell', { name: /Row 2, column 10/i })).toHaveFocus();
+  await user.keyboard('{Home}{ArrowLeft}');
+  expect(screen.getByRole('gridcell', { name: /Row 2, column 1,/i })).toHaveFocus();
+});
+
+test('announces cell results and only attacks available cells on the player turn', async () => {
+  const user = userEvent.setup();
+  const cells = emptyCells();
+  cells[1].hit = true;
+  cells[1].shipName = 'destroyer';
+  cells[2].miss = true;
+  const handleCellClick = vi.fn();
+  const props = {
+    className: 'opponent-board',
+    turn: true,
+    obCellClass: cells,
+    stats: { numHits: 1, numMisses: 1, onumHits: 0, onumMisses: 0 },
+    handleCellClick,
+    handleCellHover: vi.fn(),
+    handleCellHoverOut: vi.fn(),
+  };
+  const { rerender } = render(<Board {...props} />);
+  await user.tab();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, not attacked, attack' })).toHaveFocus();
+  await user.keyboard(' ');
+  expect(handleCellClick).toHaveBeenCalledWith(0);
+  await user.keyboard('{ArrowRight}');
+  const hit = screen.getByRole('gridcell', { name: 'Row 1, column 2, hit, destroyer sunk' });
+  expect(hit).toHaveFocus();
+  expect(hit).toHaveAttribute('aria-disabled', 'true');
+  await user.keyboard('{Enter}{ArrowRight}{Enter}');
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 3, miss' })).toHaveFocus();
+  expect(handleCellClick).toHaveBeenCalledTimes(1);
+  rerender(<Board {...props} turn={false} />);
+  await user.keyboard('{Home}{Enter}');
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, not attacked' }))
+    .toHaveAttribute('aria-disabled', 'true');
+  expect(handleCellClick).toHaveBeenCalledTimes(1);
 });

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 
 const Board = ({
   className, turn, obCellClass, pbCellClass, activeShip, shipLocHover,
@@ -9,6 +9,9 @@ const Board = ({
   const [draftPlacementCell, setDraftPlacementCell] = useState(null);
   const [draftAttackCell, setDraftAttackCell] = useState(null);
   const [unavailableAttackHintCell, setUnavailableAttackHintCell] = useState(null);
+  const [focusedCell, setFocusedCell] = useState(0);
+  const instructionsId = useId();
+  const cellRefs = useRef([]);
   const lastPointerTouchRef = useRef(false);
   useEffect(() => {
     setDraftPlacementCell(null);
@@ -129,18 +132,49 @@ const Board = ({
 
   const renderColumnHeaders = () => {
     let headers = [];
-    headers.push(<div key="corner" className="corner"></div>); // Add empty corner
+    headers.push(<div key="corner" className="corner" role="columnheader" aria-label="Row"></div>);
     for (let i = 1; i <= 10; i++) {
-      headers.push(<div key={`col-${i}`} className="column-header">{i}</div>);
+      headers.push(<div key={`col-${i}`} className="column-header" role="columnheader">{i}</div>);
     }
-    return headers;
+    return <div className="board-row" role="row">{headers}</div>;
+  };
+
+  const handleCellKeyDown = (event, index) => {
+    let next = index;
+    switch (event.key) {
+      case 'ArrowLeft': next = index % 10 > 0 ? index - 1 : index; break;
+      case 'ArrowRight': next = index % 10 < 9 ? index + 1 : index; break;
+      case 'ArrowUp': next = index >= 10 ? index - 10 : index; break;
+      case 'ArrowDown': next = index < 90 ? index + 10 : index; break;
+      case 'Home': next = event.ctrlKey ? 0 : Math.floor(index / 10) * 10; break;
+      case 'End': next = event.ctrlKey ? 99 : Math.floor(index / 10) * 10 + 9; break;
+      default: return;
+    }
+    event.preventDefault();
+    cellRefs.current[next].focus();
+  };
+
+  const getCellLabel = (index) => {
+    const cell = className === 'player-board' ? pbCellClass[index] : obCellClass[index];
+    const coordinate = `Row ${Math.floor(index / 10) + 1}, column ${index % 10 + 1}`;
+    if (className === 'player-board') {
+      const contents = cell.shipName ? `${cell.shipName} ship` : 'empty';
+      const result = cell.ohit ? ', hit' : cell.omiss ? ', miss' : '';
+      const action = turn == null ? (cell.shipName ? ', select ship to reposition' :
+        activeShip ? `, place ${activeShip}` : ', select a ship first') : '';
+      return `${coordinate}, ${contents}${result}${action}`;
+    }
+    const result = cell.hit ? (cell.shipName ? `hit, ${cell.shipName} sunk` : 'hit') :
+      cell.miss ? 'miss' : cell.unHitShip ? `${cell.unHitShip} revealed` : 'not attacked';
+    const action = turn === true && !cell.hit && !cell.miss ? ', attack' : '';
+    return `${coordinate}, ${result}${action}`;
   };
 
   const renderRows = () => {
     let rows = [];
     const cellClassNames = getCellsClassName();
     for (let i = 0; i < 10; i++) {
-      rows.push(<div key={`row-header-${i}`} className="row-header">{i + 1}</div>);
+      const cells = [<div key="header" className="row-header" role="rowheader">{i + 1}</div>];
       for (let j = 0; j < 10; j++) {
         const index = i * 10 + j;
         const isDraftPlacement = draftPlacementCell === index;
@@ -153,10 +187,38 @@ const Board = ({
         const isPlacementCell = turn == null && activeShip != null &&
           className === 'player-board' && shipLocHover != null && shipLocHover.has(index);
         const isInvalidPlacementCell = isPlacementCell && shipPlacementValid === false;
-        rows.push(
-          <div
+        const canAct = className === 'player-board'
+          ? turn == null && (pbCellClass[index].shipName != null ||
+            (activeShip != null && !isInvalidPlacementCell))
+          : turn === true && !isUnavailableAttack;
+        cells.push(
+          <button
             key={index}
+            ref={(element) => { cellRefs.current[index] = element; }}
+            type="button"
+            role="gridcell"
+            tabIndex={focusedCell === index ? 0 : -1}
+            aria-label={getCellLabel(index)}
+            aria-disabled={!canAct}
             className={`${cellClassNames[index]} ${isPlacementCell && shipPlacementValid === true ? activeShip + ' hover' : ''} ${isInvalidPlacementCell ? 'invalid-placement' : ''} ${isHoveredAttackableCell ? 'hittable' : ''} ${isDraftAttack ? 'attack-draft' : ''} ${isUnavailableAttackHint ? 'unavailable-target' : ''}`}
+            onKeyDown={(event) => handleCellKeyDown(event, index)}
+            onFocus={() => {
+              setFocusedCell(index);
+              if (lastPointerTouchRef.current && !cellRefs.current[index].matches(':focus-visible')) return;
+              if (className === 'player-board' && turn == null && activeShip != null &&
+                  pbCellClass[index].shipName == null && handleShipHover) {
+                handleShipHover(index);
+              } else if (className === 'opponent-board' && handleCellHover) {
+                handleCellHover(index);
+              }
+            }}
+            onBlur={() => {
+              if (className === 'player-board' && turn == null && handleShipHoverOut) {
+                handleShipHoverOut();
+              } else if (className === 'opponent-board' && handleCellHoverOut) {
+                handleCellHoverOut();
+              }
+            }}
             onClick={
               turn && className === 'opponent-board' ? (event) => handleAttackCellClick(index, event) :
                 turn == null && activeShip != null && className === 'player-board' && pbCellClass[index].shipName == null ? (event) => handlePlacementCellClick(index, event) :
@@ -190,16 +252,24 @@ const Board = ({
                 (activeShip && className === 'player-board' && turn == null) ? 'pointer' : undefined
             }}
             title={isInvalidPlacementCell && !isDraftPlacement ? 'Cannot place ship here' : undefined}
-          ></div>
+          />
         );
       }
+      rows.push(<div key={`row-${i}`} className="board-row" role="row">{cells}</div>);
     }
     return rows;
   };
 
   return (
     <div>
-      <div className={`${turn === null ? 'board-before' : 'board-after'} ${className}`}>
+      <p id={instructionsId} className="board-instructions">
+        Use arrow keys to navigate cells, Home or End to move to the start or end of a row,
+        and Enter or Space to select a cell.
+      </p>
+      <div className={`${turn === null ? 'board-before' : 'board-after'} ${className}`}
+        role="grid"
+        aria-label={className === 'player-board' ? 'Your board' : 'Opponent board'}
+        aria-describedby={instructionsId}>
         {renderColumnHeaders()}
         {renderRows()}
       </div>

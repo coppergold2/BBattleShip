@@ -4,9 +4,9 @@ import Buttons from './Buttons';
 const buttonProps = {
   start: false,
   isFlipped: false,
-  handleRandomPlacement: jest.fn(),
-  handleFlipBoat: jest.fn(),
-  handleStartClick: jest.fn(),
+  handleRandomPlacement: vi.fn(),
+  handleFlipBoat: vi.fn(),
+  handleStartClick: vi.fn(),
 };
 
 test('hides the flip control when all ships are placed and none is selected', () => {

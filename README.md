@@ -1,8 +1,8 @@
-Built with React and Node JS, Express, socket.io and Mongo DB
-Pre. need to install mongoDB
+Built with React, Vite, Node.js, Express, Socket.IO and MongoDB.
+MongoDB 4.4 or newer is required by the database driver; use a MongoDB release that is still supported.
 1. Run `npm install` to install required packages.
 2. Start MongoDB.
-3. Run `npm start` to start the React frontend and backend together.
+3. Run `npm start` to start the Vite frontend on port 3000 and the backend together.
 
 To run only the backend (for example, when the frontend is hosted separately), use `npm run start:server`. The backend serves the production frontend from the root `build/` directory when that directory is present.
 4.  Aimed to store and manage all the game state in the server side and the AI should be good, if not AGI
@@ -14,9 +14,9 @@ JWT_SECRET=generate your own JWT secret key
 
 CLIENT_ORIGIN=http://localhost:3000
 
-REACT_APP_API_URL=http://localhost:3001
+VITE_API_URL=http://localhost:3001
 
-For local development, the React development server proxies API and Socket.IO requests to `http://localhost:3001`; the `REACT_APP_API_URL` value can therefore be omitted. For a separately hosted frontend, set `REACT_APP_API_URL` and `REACT_APP_SOCKET_URL` to the backend's public origin and configure `CLIENT_ORIGIN` (or comma-separated `CLIENT_ORIGINS`) on the backend to the frontend origin(s). These `REACT_APP_*` variables are public build-time URLs and must not contain secrets.
+For local development, Vite proxies API and Socket.IO requests to `http://localhost:3001`; the `VITE_API_URL` value can therefore be omitted. For a separately hosted frontend, set `VITE_API_URL` and optionally `VITE_SOCKET_URL` to the backend's public origin and configure `CLIENT_ORIGIN` (or comma-separated `CLIENT_ORIGINS`) on the backend to the frontend origin(s). Existing `REACT_APP_API_URL` and `REACT_APP_SOCKET_URL` settings remain supported as fallbacks. These frontend variables are public build-time URLs and must not contain secrets.
 
 Login and registration compare email addresses case-insensitively. On startup the server creates a unique case-insensitive email index; if existing accounts differ only by email case, startup fails instead of selecting an arbitrary account. Before deployment, back up the database and identify conflicts in `mongosh` with:
 
@@ -52,18 +52,26 @@ Multiple tabs can be logged in using the same account, but only one game can be 
 
 The website is primarily designed for desktop screens but is also optimized for mobile and smaller screens. After an unexpected disconnect, a waiting room or in-progress game can be restored for up to five minutes. A completed game can also be reopened during that same window to review its final board and result; reconnecting does not change the saved outcome. Intentionally returning Home or quitting does not make that player's game reconnectable. Socket.IO can automatically recover the same connection. If another tab still owns the game, a new tab can explicitly take it over; the previous socket is disconnected and the new tab becomes the sole owner. Otherwise, the app offers a reconnect button when the server confirms the game is available. If a disconnected player does not return within five minutes during an in-progress match, the server ends the match as a forfeit (or expires that player's unstarted waiting-room session); a completed match is never forfeited again. The reconnect option is cleared when it expires. Other signed-in tabs are notified when ownership changes; starting a new game in one tab updates the reconnect banner in the other tabs to point to the new game. The reconnect banner can be minimized and restored. Starting a different game while a previous session exists requires confirmation; abandoning an in-progress match can record a forfeit or loss. Game state is held in server memory, so a game cannot be restored after the server process restarts.
 
+For keyboard play, use Tab to reach a ship option or board. On a board, use the arrow keys to move between cells, Home or End to move to the start or end of a row, and Enter or Space to select a cell. Use the Flip button to change ship orientation.
+
+For local reconnect testing in development, use `window.__battleShipReconnectTest.disconnect()` in the browser console to pause retries and disconnect, then use `window.__battleShipReconnectTest.reconnect()` to reconnect. These controls are not available in production.
+
 ## Project layout
 
-- `src/` contains the Create React App entry point, app-level styles, tests, and API/socket clients.
+- `src/` contains the React entry point, app-level styles, tests, and API/socket clients.
 - `src/components/` contains reusable game and account UI components.
+- `src/game/` contains frontend game-state helpers and socket handlers, including account-session, connection lifecycle, board restoration, ship placement, game lifecycle and exit, confirmations, and notifications.
+- `src/services/` contains the API and socket clients and authentication actions.
 - `server/index.js` is the Express and Socket.IO backend entry point.
-- `server/models/` contains the Mongoose models; `server/services/` contains backend helpers.
+- `server/socket/` contains the Socket.IO connection coordinator and event handlers.
+- `server/routes/` contains HTTP routes; `server/models/` contains the Mongoose models; `server/services/` contains game-session, room-lifecycle, AI, combat, result persistence, statistics, and other backend helpers.
 - `public/` contains static frontend files; `docs/` contains project notes and reference screenshots.
 
 The app version shown in the footer comes from the root `package.json` and links to the release history. Use semantic versioning for releases and update the version with `npm version patch`, `npm version minor`, or `npm version major`; npm keeps `package-lock.json` in sync. Add player-facing notes for each release to the top of `public/release-notes.html` without removing previous entries. The published history starts with version 0.4.0.
 
-Use npm as the package manager; `package-lock.json` is the canonical dependency lockfile. CI tests Node.js 22 and 24.
+Use npm as the package manager; `package-lock.json` is the canonical dependency lockfile. Node.js 22.12 or later within the supported 22, 24, and 26+ release lines is required. CI tests Node.js 22 and 24.
 Run frontend tests with `npm test` and backend service tests with `npm run test:server`.
-Frontend tests use Jest and React Testing Library; backend tests use Node's built-in `node:test`, including Socket.IO integration tests with mocked database access.
-Run `npm run lint` to check frontend and backend code. Frontend warnings fail the gate; the backend gate permits the existing 63 warnings without allowing the total to increase. Resolve those warnings incrementally and lower the limit as they are fixed.
+Frontend tests use Vitest and React Testing Library (`npm run test:watch` runs them in watch mode); backend tests use Node's built-in `node:test`, including Socket.IO integration tests with mocked database access.
+The database integration tests run against MongoDB when `TEST_MONGODB_URI` is set; each creates and removes a uniquely named test database. Without this variable, these tests are skipped. CI runs them with a MongoDB service.
+Run `npm run lint` to check frontend and backend code. Frontend warnings fail the gate; the backend gate permits the existing 62 warnings without allowing the total to increase. Resolve those warnings incrementally and lower the limit as they are fixed.
 Before opening a pull request, run lint, both suites and `npm run build`. The GitHub Actions workflow runs these checks on pushes and pull requests, with CI build warnings treated as failures.

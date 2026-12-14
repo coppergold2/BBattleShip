@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const { io: connect } = require('socket.io-client');
 const User = require('./models/User');
 const Game = require('./models/Game');
+const { isValidShipPlacement } = require('./services/battleshipRules');
 const { server, io } = require('./index');
 
 function nextEvent(socket, event, predicate = () => true) {
@@ -29,7 +30,8 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
     process.env.JWT_SECRET = 'test-secret';
     const users = new Map();
     mock.method(User, 'findById', async (id) => users.get(String(id)));
-    mock.method(User, 'findByIdAndUpdate', async (id) => users.get(String(id)));
+    let updateGameHistory = async (id) => users.get(String(id));
+    mock.method(User, 'findByIdAndUpdate', async (...args) => updateGameHistory(...args));
     mock.method(User, 'updateOne', async () => ({}));
     let saveGame = async (game) => game;
     mock.method(Game.prototype, 'save', async function () { return saveGame(this); });
@@ -38,6 +40,7 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         populate() { return this; },
         then(resolve, reject) { return Promise.resolve([]).then(resolve, reject); }
     }));
+    mock.method(Game, 'aggregate', async () => []);
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     t.after(async () => {
@@ -120,6 +123,47 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await placement;
     };
 
+    await t.test('logout notifies other tabs and updates the online user count', async (subtest) => {
+        const user = makeUser();
+        const [current, other] = await connectTabs(subtest, user, 2);
+        const otherLogout = nextEvent(other, 'logout');
+        const currentCount = nextEvent(current, 'userCountUpdate', (count) => count === 0);
+        const currentLogout = subtest.mock.fn();
+        current.on('logout', currentLogout);
+        const token = jwt.sign({ userId: user._id, userName: user.userName }, process.env.JWT_SECRET);
+        const response = await fetch(`${url}/api/auth/logout`, {
+            method: 'POST',
+            headers: { Cookie: `token=${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ socketId: current.id })
+        });
+        assert.equal(response.status, 200);
+        await Promise.all([otherLogout, currentCount]);
+        assert.equal(currentLogout.mock.callCount(), 0);
+        assert.equal(user.isLoggedIn, false);
+    });
+
+    await t.test('does not log ship locations when ships are placed', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        await startGame(socket, 'singleplayer');
+        const log = subtest.mock.method(console, 'log', () => {});
+
+        const selected = nextEvent(socket, 'selectShip');
+        socket.emit('selectShip', 'destroyer');
+        await selected;
+        const placed = nextEvent(socket, 'shipPlacement');
+        socket.emit('shipPlacement', 0);
+        assert.deepEqual((await placed)[0], [0, 1]);
+        const random = nextEvent(socket, 'randomresult');
+        socket.emit('random');
+        await random;
+        assert.equal(log.mock.callCount(), 0);
+
+        const home = nextEvent(socket, 'home');
+        socket.emit('home');
+        await home;
+    });
+
     await t.test('rejects room events before joining and invalid ship names', async (subtest) => {
         const user = makeUser();
         const [socket] = await connectTabs(subtest, user);
@@ -142,6 +186,154 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         assert.equal((await selected)[0], 'destroyer');
         const home = nextEvent(socket, 'home');
         socket.emit('home');
+        await home;
+    });
+
+    await t.test('restores login without a game and rejects a reconnect request', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        const login = nextEvent(socket, 'restoreLogin');
+        socket.emit('restoreLogin');
+        const [userId, userName, , , message] = await login;
+        assert.equal(userId, user._id);
+        assert.equal(userName, user.userName);
+        assert.equal(message, 'Select Your Mode');
+        const unavailable = nextEvent(socket, 'reconnectUnavailable');
+        socket.emit('reconnectGame');
+        assert.equal((await unavailable)[0], 'This game is no longer available to reconnect.');
+    });
+
+    await t.test('restores login with a disconnected game without claiming it', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab, thirdTab] = await connectTabs(subtest, user, 3);
+        await startGame(owner, 'singleplayer');
+        const disconnected = nextEvent(otherTab, 'reconnectAvailable');
+        owner.io.engine.close();
+        await disconnected;
+
+        const login = nextEvent(otherTab, 'restoreLogin');
+        const available = nextEvent(otherTab, 'reconnectAvailable');
+        otherTab.emit('restoreLogin');
+        assert.equal((await login)[0], user._id);
+        assert.deepEqual((await available)[0], {
+            activeElsewhere: false,
+            roomCode: user.currGameRoom,
+            finished: false
+        });
+
+        const takenOver = subtest.mock.fn();
+        otherTab.on('gameTakenOver', takenOver);
+        const claimed = nextEvent(otherTab, 'reconnectClaimed');
+        const restored = nextEvent(thirdTab, 'restoreWaitingRoom');
+        thirdTab.emit('reconnectGame');
+        assert.equal((await restored)[0].player.id, user._id);
+        await claimed;
+        assert.equal(takenOver.mock.callCount(), 0);
+        const home = nextEvent(thirdTab, 'home');
+        thirdTab.emit('home');
+        await home;
+    });
+
+    await t.test('preserves placement validation and ship orientation across tab takeover', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        await startGame(owner, 'singleplayer');
+
+        const selected = nextEvent(owner, 'selectShip');
+        owner.emit('selectShip', 'carrier');
+        assert.equal((await selected)[0], 'carrier');
+        const outOfBounds = nextEvent(owner, 'shipPlacementRejected');
+        owner.emit('shipPlacement', 8);
+        assert.equal((await outOfBounds)[0], 'This ship cannot be placed here.');
+        const flipped = nextEvent(owner, 'flip');
+        owner.emit('flip');
+        assert.equal((await flipped)[0], true);
+        const carrier = nextEvent(owner, 'shipPlacement');
+        owner.emit('shipPlacement', 0);
+        assert.deepEqual((await carrier).slice(0, 2), [[0, 10, 20, 30, 40], 'carrier']);
+
+        const selectDestroyer = nextEvent(owner, 'selectShip');
+        owner.emit('selectShip', 'destroyer');
+        await selectDestroyer;
+        const overlap = nextEvent(owner, 'shipPlacementRejected');
+        owner.emit('shipPlacement', 0);
+        await overlap;
+        const destroyer = nextEvent(owner, 'shipPlacement');
+        owner.emit('shipPlacement', 1);
+        assert.deepEqual((await destroyer).slice(0, 2), [[1, 11], 'destroyer']);
+
+        const replacementFlip = nextEvent(owner, 'flip');
+        const replacementSelection = nextEvent(owner, 'selectShip');
+        const replacement = nextEvent(owner, 'shipReplacement');
+        owner.emit('shipReplacement', 'carrier', 20);
+        assert.equal((await replacementFlip)[0], true);
+        assert.equal((await replacementSelection)[0], 'carrier');
+        assert.deepEqual((await replacement).slice(0, 3), [[0, 10, 20, 30, 40], 'carrier', 20]);
+
+        const restored = nextEvent(otherTab, 'restoreWaitingRoom');
+        otherTab.emit('reconnectGame');
+        const [waiting] = await restored;
+        assert.equal(waiting.player.activeShip, 'carrier');
+        assert.equal(waiting.player.isFlipped, true);
+        assert.deepEqual(waiting.player.shipLoc.destroyer, [1, 11]);
+        const newPlacement = nextEvent(otherTab, 'shipPlacement');
+        otherTab.emit('shipPlacement', 2);
+        assert.deepEqual((await newPlacement).slice(0, 2), [[2, 12, 22, 32, 42], 'carrier']);
+
+        const home = nextEvent(otherTab, 'home');
+        otherTab.emit('home');
+        await home;
+    });
+
+    await t.test('validates fleet commands and random placement', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        await startGame(socket, 'singleplayer');
+
+        const invalidJson = nextEvent(socket, 'error');
+        socket.emit('command', '{');
+        assert.equal((await invalidJson)[0], 'Invalid JSON format');
+        const invalidFleet = nextEvent(socket, 'alert');
+        socket.emit('command', JSON.stringify({ destroyer: [0, 1] }));
+        assert.equal((await invalidFleet)[0], 'Invalid command format');
+        const placement = nextEvent(socket, 'randomresult');
+        socket.emit('command', JSON.stringify(fleet));
+        assert.deepEqual((await placement)[0], fleet);
+        const random = nextEvent(socket, 'randomresult');
+        socket.emit('random');
+        assert.equal(isValidShipPlacement((await random)[0]), true);
+
+        const home = nextEvent(socket, 'home');
+        socket.emit('home');
+        await home;
+    });
+
+    await t.test('does not change ship placement after a game starts', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner, fleet);
+        const unexpectedPlacement = subtest.mock.fn();
+        for (const event of ['selectShip', 'flip', 'randomresult', 'shipReplacement']) {
+            owner.on(event, unexpectedPlacement);
+        }
+        const barrier = nextEvent(owner, 'message', (message) => message.text === 'placement barrier');
+        owner.emit('selectShip', 'carrier');
+        owner.emit('flip');
+        owner.emit('random');
+        owner.emit('shipReplacement', 'carrier', 0);
+        owner.emit('command', JSON.stringify({ ...fleet, destroyer: [50, 51] }));
+        owner.emit('message', 'placement barrier');
+        await barrier;
+        assert.equal(unexpectedPlacement.mock.callCount(), 0);
+
+        const restored = nextEvent(otherTab, 'restoreGame');
+        otherTab.emit('reconnectGame');
+        const [player] = await restored;
+        assert.deepEqual(player.shipLoc, fleet);
+        assert.equal(player.activeShip, null);
+        const home = nextEvent(otherTab, 'home');
+        otherTab.emit('home');
         await home;
     });
 
@@ -182,6 +374,208 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await home;
     });
 
+    await t.test('creating a room retries a code collision without replacing the existing room', async (subtest) => {
+        const firstUser = makeUser();
+        const secondUser = makeUser();
+        const [first] = await connectTabs(subtest, firstUser);
+        const [second] = await connectTabs(subtest, secondUser);
+        const values = [...Array(12).fill(0), ...Array(6).fill(0.1)];
+        const random = subtest.mock.method(Math, 'random', () => {
+            assert.ok(values.length > 0, 'unexpected random call during room creation');
+            return values.shift();
+        });
+        try {
+            await startGame(first, 'singleplayer');
+            await startGame(second, 'singleplayer');
+        } finally {
+            random.mock.restore();
+        }
+        assert.equal(values.length, 0);
+        assert.notEqual(firstUser.currGameRoom, secondUser.currGameRoom);
+        for (const socket of [first, second]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+        assert.equal(firstUser.currGameRoom, null);
+        assert.equal(secondUser.currGameRoom, null);
+    });
+
+    await t.test('validates game requests and serializes simultaneous requests across tabs', async (subtest) => {
+        const user = makeUser();
+        const [first, second] = await connectTabs(subtest, user, 2);
+        const invalid = nextEvent(first, 'startGameError');
+        first.emit('requestGameStart', 'invalid');
+        assert.equal((await invalid)[0], 'Please choose a valid game mode.');
+        const stale = nextEvent(first, 'startGameError');
+        first.emit('abandonGameAndStart', { mode: 'singleplayer', roomCode: 'STALE' });
+        assert.equal((await stale)[0], 'Your previous game has already changed. Please try again.');
+
+        let releaseSave;
+        let saveStarted;
+        const saving = new Promise((resolve) => { saveStarted = resolve; });
+        const saveGate = new Promise((resolve) => { releaseSave = resolve; });
+        user.save = async function () {
+            saveStarted();
+            await saveGate;
+            return this;
+        };
+        try {
+            const started = nextEvent(first, 'singleplayer');
+            first.emit('requestGameStart', 'singleplayer');
+            await saving;
+            const busy = nextEvent(second, 'startGameError');
+            second.emit('requestGameStart', 'multiplayer');
+            assert.equal((await busy)[0], 'A game request is already being processed. Please wait.');
+            releaseSave();
+            await started;
+            const confirmation = nextEvent(second, 'gameStartConfirmationRequired');
+            second.emit('requestGameStart', 'multiplayer');
+            const [details] = await confirmation;
+            assert.equal(details.roomCode, user.currGameRoom);
+            assert.equal(details.activeElsewhere, true);
+            assert.equal(details.inProgress, false);
+            const home = nextEvent(first, 'home');
+            first.emit('home');
+            await home;
+        } finally {
+            releaseSave();
+        }
+    });
+
+    await t.test('releases the game-request lock after a database error', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        user.currGameRoom = 'MISSING';
+        user.save = async () => { throw new Error('test save failure'); };
+        subtest.mock.method(console, 'error', () => {});
+
+        const failed = nextEvent(socket, 'startGameError');
+        socket.emit('requestGameStart', 'singleplayer');
+        assert.equal((await failed)[0], 'The game could not be started. Please try again.');
+        user.save = async function () { return this; };
+        await startGame(socket, 'singleplayer');
+        const home = nextEvent(socket, 'home');
+        socket.emit('home');
+        await home;
+    });
+
+    await t.test('starts multiplayer only when both fleets are ready', async (subtest) => {
+        const firstUser = makeUser();
+        const secondUser = makeUser();
+        const [first] = await connectTabs(subtest, firstUser);
+        const [second] = await connectTabs(subtest, secondUser);
+        await startGame(first, 'multiplayer');
+        const missingShips = nextEvent(first, 'not enough ship');
+        first.emit('start');
+        assert.match((await missingShips)[0], /place all your ship/i);
+        await placeFleet(first);
+        const waiting = nextEvent(first, 'info');
+        first.emit('start');
+        assert.equal((await waiting)[0], 'Waiting for a player to join');
+
+        await startGame(second, 'multiplayer');
+        const notReady = nextEvent(first, 'info');
+        first.emit('start');
+        assert.equal((await notReady)[0], 'Your opponent is not ready yet, please wait');
+        await placeFleet(second);
+        const started = nextEvent(first, 'start');
+        const firstTurn = nextEvent(first, 'turn');
+        const opponentStart = nextEvent(second, 'ostart');
+        first.emit('start');
+        await Promise.all([started, firstTurn, opponentStart]);
+        const shipMessage = nextEvent(second, 'message', (message) => message.type === 'system' &&
+            message.text.includes('Your ship locations are shown below'));
+        second.emit('ostart');
+        assert.ok((await shipMessage)[0].text.includes(JSON.stringify(fleet)));
+
+        const unexpectedRestart = subtest.mock.fn();
+        first.on('restartGame', unexpectedRestart);
+        const barrier = nextEvent(first, 'message', (message) => message.text === 'restart barrier');
+        first.emit('restartSinglePlayer');
+        first.emit('message', 'restart barrier');
+        await barrier;
+        assert.equal(unexpectedRestart.mock.callCount(), 0);
+        const hit = nextEvent(first, 'hit');
+        first.emit('attack', 0);
+        assert.deepEqual((await hit).slice(0, 2), [0, 1]);
+
+        for (const socket of [first, second]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('rejects win claims when the game is waiting or the opponent is connected', async (subtest) => {
+        const [first] = await connectTabs(subtest, makeUser());
+        const [second] = await connectTabs(subtest, makeUser());
+        await startGame(first, 'multiplayer');
+        const noOpponentClaim = nextEvent(first, 'claimWinUnavailable');
+        first.emit('claimWin');
+        assert.equal((await noOpponentClaim)[0], 'gameStateChanged');
+        await startGame(second, 'multiplayer');
+
+        const waitingClaim = nextEvent(first, 'claimWinUnavailable');
+        first.emit('claimWin');
+        assert.equal((await waitingClaim)[0], 'opponentConnected');
+
+        await placeFleet(first);
+        await placeFleet(second);
+        const started = nextEvent(first, 'start');
+        first.emit('start');
+        await started;
+        const connectedClaim = nextEvent(first, 'claimWinUnavailable');
+        first.emit('claimWin');
+        assert.equal((await connectedClaim)[0], 'opponentConnected');
+
+        const hit = nextEvent(first, 'hit');
+        first.emit('attack', 0);
+        assert.deepEqual((await hit).slice(0, 2), [0, 1]);
+        for (const socket of [first, second]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('records a win claim after an opponent disconnects', async (subtest) => {
+        const winner = makeUser();
+        const loser = makeUser();
+        const [winnerTab] = await connectTabs(subtest, winner);
+        const [loserTab, loserOtherTab] = await connectTabs(subtest, loser, 2);
+        await startGame(winnerTab, 'multiplayer');
+        await startGame(loserTab, 'multiplayer');
+        await placeFleet(winnerTab);
+        await placeFleet(loserTab);
+        const started = nextEvent(winnerTab, 'start');
+        winnerTab.emit('start');
+        await started;
+
+        let savedGame;
+        saveGame = async (game) => { savedGame = game; return game; };
+        try {
+            const disconnected = nextEvent(winnerTab, 'opponentDisconnected');
+            loserTab.io.engine.close();
+            await disconnected;
+            const home = nextEvent(winnerTab, 'home');
+            winnerTab.emit('claimWin');
+            await home;
+            assert.equal(String(savedGame.winner.user), winner._id);
+            assert.equal(String(savedGame.loser.user), loser._id);
+            assert.equal(savedGame.isCompleted, false);
+
+            const restored = nextEvent(loserOtherTab, 'restoreFinishedGame');
+            loserOtherTab.emit('reconnectGame');
+            assert.match((await restored)[0].resultMessage, /lost/);
+            const loserHome = nextEvent(loserOtherTab, 'home');
+            loserOtherTab.emit('home');
+            await loserHome;
+        } finally {
+            saveGame = async (game) => game;
+        }
+    });
+
     await t.test('validates attacks and enforces multiplayer turns while retaining turns on hits', async (subtest) => {
         const firstUser = makeUser();
         const secondUser = makeUser();
@@ -208,11 +602,16 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const firstHit = nextEvent(first, 'hit');
         first.emit('attack', 0);
         assert.deepEqual((await firstHit).slice(0, 2), [0, 1]);
+        const repeatedHit = nextEvent(first, 'alert');
+        first.emit('attack', 0);
+        assert.equal((await repeatedHit)[0], 'This location is not available to attack');
         const secondHit = nextEvent(first, 'hit');
         const destroyed = nextEvent(first, 'destroy');
+        const hitMessage = nextEvent(first, 'message', (message) => message.text === 'hit at row 1 column 2.');
         first.emit('attack', 1);
         assert.deepEqual((await secondHit).slice(0, 2), [1, 2]);
         assert.equal((await destroyed)[0][0], 'destroyer');
+        assert.equal((await hitMessage)[0].sender, 'Player');
         const miss = nextEvent(first, 'miss');
         first.emit('attack', 99);
         assert.deepEqual((await miss).slice(0, 2), [99, 1]);
@@ -222,6 +621,11 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const opponentMiss = nextEvent(second, 'miss');
         second.emit('attack', 99);
         assert.deepEqual((await opponentMiss).slice(0, 2), [99, 1]);
+        for (const pos of [0, 99]) {
+            const unavailable = nextEvent(first, 'alert');
+            first.emit('attack', pos);
+            assert.equal((await unavailable)[0], 'This location is not available to attack');
+        }
         const nextMiss = nextEvent(first, 'miss');
         first.emit('attack', 98);
         assert.deepEqual((await nextMiss).slice(0, 2), [98, 2]);
@@ -282,6 +686,91 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
                 socket.emit('home');
                 await home;
             }
+        }
+    });
+
+    await t.test('AI continues targeting a damaged ship and reports when it sinks', async (subtest) => {
+        const [owner] = await connectTabs(subtest, makeUser());
+        const playerFleet = {
+            carrier: [34, 44, 54, 64, 74],
+            battleship: [0, 1, 2, 3],
+            cruiser: [10, 11, 12],
+            submarine: [20, 21, 22],
+            destroyer: [90, 91]
+        };
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner, playerFleet);
+        const random = mock.method(Math, 'random', () => 0);
+        try {
+            const firstTurn = nextEvent(owner, 'turn');
+            owner.emit('attack', 99);
+            await firstTurn;
+
+            const sunk = nextEvent(owner, 'message', (message) => message.text === 'sunk the carrier ship.');
+            owner.emit('attack', 98);
+            assert.equal((await sunk)[0].sender, 'AI');
+        } finally {
+            random.mock.restore();
+            const home = nextEvent(owner, 'home');
+            owner.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('restores a multiplayer board and turn after taking over from another tab', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        const [opponent] = await connectTabs(subtest, makeUser());
+        await startGame(owner, 'multiplayer');
+        await startGame(opponent, 'multiplayer');
+        await placeFleet(owner);
+        await placeFleet(opponent);
+        const started = nextEvent(owner, 'start');
+        owner.emit('start');
+        await started;
+
+        const destroyed = nextEvent(owner, 'destroy');
+        owner.emit('attack', 0);
+        owner.emit('attack', 1);
+        assert.equal((await destroyed)[0][0], 'destroyer');
+        const miss = nextEvent(owner, 'miss');
+        owner.emit('attack', 99);
+        await miss;
+        const turn = nextEvent(owner, 'turn');
+        opponent.emit('attack', 99);
+        await turn;
+
+        const login = nextEvent(otherTab, 'restoreLogin');
+        const available = nextEvent(otherTab, 'reconnectAvailable');
+        otherTab.emit('restoreLogin');
+        assert.equal((await login)[0], user._id);
+        assert.deepEqual((await available)[0], {
+            activeElsewhere: true,
+            roomCode: user.currGameRoom,
+            finished: false
+        });
+
+        const takenOver = nextEvent(owner, 'gameTakenOver');
+        const restored = nextEvent(otherTab, 'restoreGame');
+        otherTab.emit('reconnectGame');
+        const [player, isSinglePlayer, , opponentHits, opponentMisses, misses, destroyedShips, isTurn] = await restored;
+        await takenOver;
+        assert.equal(isSinglePlayer, false);
+        assert.equal(player.numHits, 2);
+        assert.deepEqual(player.allHitLocations, [0, 1]);
+        assert.equal(opponentHits, 0);
+        assert.equal(opponentMisses, 1);
+        assert.deepEqual(misses, [99]);
+        assert.deepEqual(destroyedShips, { destroyer: [0, 1] });
+        assert.equal(isTurn, true);
+        const nextHit = nextEvent(otherTab, 'hit');
+        otherTab.emit('attack', 10);
+        assert.deepEqual((await nextHit).slice(0, 2), [10, 3]);
+
+        for (const socket of [otherTab, opponent]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
         }
     });
 
@@ -356,6 +845,59 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         }
     });
 
+    await t.test('reports a failure to save a winning attack', async (subtest) => {
+        const user = makeUser();
+        const [owner] = await connectTabs(subtest, user);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner);
+        saveGame = async () => { throw new Error('test game save failure'); };
+        subtest.mock.method(console, 'error', () => {});
+        try {
+            const failure = nextEvent(owner, 'alert');
+            for (const pos of [0, 1, 2, 3, 4, 10, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41]) {
+                owner.emit('attack', pos);
+            }
+            assert.equal((await failure)[0], 'The attack could not be completed.');
+        } finally {
+            saveGame = async (game) => game;
+            const home = nextEvent(owner, 'home');
+            owner.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('retries a failed game-history update without saving another game', async (subtest) => {
+        const user = makeUser();
+        const [owner] = await connectTabs(subtest, user);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner);
+        let saves = 0;
+        let updates = 0;
+        saveGame = async (game) => {
+            saves++;
+            return game;
+        };
+        updateGameHistory = async (id) => {
+            updates++;
+            if (updates === 1) throw new Error('test history update failure');
+            return users.get(String(id));
+        };
+        subtest.mock.method(console, 'error', () => {});
+        try {
+            const failed = nextEvent(owner, 'homeError');
+            owner.emit('home');
+            assert.equal((await failed)[0], 'Could not return Home. Please try again.');
+            const home = nextEvent(owner, 'home');
+            owner.emit('home');
+            await home;
+            assert.equal(saves, 1);
+            assert.equal(updates, 2);
+        } finally {
+            saveGame = async (game) => game;
+            updateGameHistory = async (id) => users.get(String(id));
+        }
+    });
+
     for (const mode of ['singleplayer', 'multiplayer']) {
         await t.test(`starting ${mode} notifies the other tabs`, async (subtest) => {
             const user = makeUser();
@@ -401,6 +943,50 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         });
     }
 
+    await t.test('starting a new game forfeits the existing multiplayer match', async (subtest) => {
+        const quitter = makeUser();
+        const winner = makeUser();
+        const [quitterTab] = await connectTabs(subtest, quitter);
+        const [winnerTab, winnerOtherTab] = await connectTabs(subtest, winner, 2);
+        await startGame(quitterTab, 'multiplayer');
+        await startGame(winnerTab, 'multiplayer');
+        await placeFleet(quitterTab);
+        await placeFleet(winnerTab);
+        const started = nextEvent(quitterTab, 'start');
+        quitterTab.emit('start');
+        await started;
+
+        const confirmation = nextEvent(quitterTab, 'gameStartConfirmationRequired');
+        quitterTab.emit('requestGameStart', 'singleplayer');
+        const [details] = await confirmation;
+        assert.equal(details.inProgress, true);
+        let savedGame;
+        saveGame = async (game) => { savedGame = game; return game; };
+        try {
+            const quit = nextEvent(winnerTab, 'oquit');
+            const finished = nextEvent(winnerOtherTab, 'reconnectAvailable');
+            const newGame = nextEvent(quitterTab, 'singleplayer');
+            quitterTab.emit('abandonGameAndStart', { mode: 'singleplayer', roomCode: details.roomCode });
+            await Promise.all([quit, newGame]);
+            assert.equal((await finished)[0].finished, true);
+            assert.equal(String(savedGame.winner.user), winner._id);
+            assert.equal(String(savedGame.loser.user), quitter._id);
+            assert.equal(savedGame.isCompleted, false);
+            assert.notEqual(quitter.currGameRoom, details.roomCode);
+
+            const restored = nextEvent(winnerOtherTab, 'restoreFinishedGame');
+            winnerOtherTab.emit('reconnectGame');
+            assert.match((await restored)[0].resultMessage, /won/);
+            for (const socket of [quitterTab, winnerOtherTab]) {
+                const home = nextEvent(socket, 'home');
+                socket.emit('home');
+                await home;
+            }
+        } finally {
+            saveGame = async (game) => game;
+        }
+    });
+
     await t.test('leaving an empty multiplayer room removes it from matchmaking and dismisses other tabs', async (subtest) => {
         const user = makeUser();
         const [owner, otherTab] = await connectTabs(subtest, user, 2);
@@ -429,6 +1015,71 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const nextHome = nextEvent(nextPlayer, 'home');
         nextPlayer.emit('home');
         await nextHome;
+    });
+
+    await t.test('removes a deliberately disconnected player from a shared waiting room', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        const [opponent] = await connectTabs(subtest, makeUser());
+        await startGame(owner, 'multiplayer');
+        const roomCode = user.currGameRoom;
+        await startGame(opponent, 'multiplayer');
+
+        let notifySaved;
+        const saved = new Promise((resolve) => { notifySaved = resolve; });
+        user.save = async () => { notifySaved(); return user; };
+        const dismissed = nextEvent(otherTab, 'reconnectDismissed');
+        const opponentNotice = nextEvent(opponent, 'info', (message) => message.includes('has left'));
+        owner.disconnect();
+        assert.deepEqual((await dismissed)[0], { roomCode });
+        await Promise.all([opponentNotice, saved]);
+        assert.equal(user.currGameRoom, null);
+        const unavailable = nextEvent(otherTab, 'reconnectUnavailable');
+        otherTab.emit('reconnectGame');
+        await unavailable;
+
+        const replacement = makeUser();
+        const [replacementTab] = await connectTabs(subtest, replacement);
+        await startGame(replacementTab, 'multiplayer');
+        assert.equal(replacement.currGameRoom, roomCode);
+        for (const socket of [replacementTab, opponent]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('restores a multiplayer waiting room after an unexpected disconnect', async (subtest) => {
+        const firstUser = makeUser();
+        const [first, otherTab] = await connectTabs(subtest, firstUser, 2);
+        const [second] = await connectTabs(subtest, makeUser());
+        await startGame(first, 'multiplayer');
+        await startGame(second, 'multiplayer');
+        await placeFleet(first);
+
+        const available = nextEvent(otherTab, 'reconnectAvailable');
+        const opponentNotice = nextEvent(second, 'info', (message) => message === 'Your opponent disconnected while the room was waiting.');
+        first.io.engine.close();
+        assert.deepEqual((await available)[0], {
+            activeElsewhere: false,
+            roomCode: firstUser.currGameRoom,
+            finished: false
+        });
+        await opponentNotice;
+
+        const restored = nextEvent(otherTab, 'restoreWaitingRoom');
+        const opponentReconnected = nextEvent(second, 'opponentReconnected');
+        otherTab.emit('reconnectGame');
+        const [waiting] = await restored;
+        assert.equal(waiting.player.numPlaceShip, 5);
+        assert.equal(waiting.opponentConnected, true);
+        await opponentReconnected;
+
+        for (const socket of [otherTab, second]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
     });
 
     await t.test('leaving a shared waiting room preserves the other player and matchmaking', async (subtest) => {
@@ -492,6 +1143,28 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         });
     }
 
+    await t.test('restores a finished single-player game after an unexpected disconnect', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner);
+        await finishSinglePlayer(owner, otherTab);
+
+        const available = nextEvent(otherTab, 'reconnectAvailable');
+        owner.io.engine.close();
+        assert.deepEqual((await available)[0], {
+            activeElsewhere: false,
+            roomCode: user.currGameRoom,
+            finished: true
+        });
+        const restored = nextEvent(otherTab, 'restoreFinishedGame');
+        otherTab.emit('reconnectGame');
+        assert.match((await restored)[0].resultMessage, /won/);
+        const home = nextEvent(otherTab, 'home');
+        otherTab.emit('home');
+        await home;
+    });
+
     await t.test('replaying a finished single-player game updates other tabs and restores placement', async (subtest) => {
         const user = makeUser();
         const [owner, otherTab] = await connectTabs(subtest, user, 2);
@@ -512,6 +1185,19 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const [waiting] = await restored;
         assert.equal(waiting.isSinglePlayer, true);
         assert.equal(waiting.player.id, user._id);
+        assert.equal(waiting.player.numHits, 0);
+        assert.equal(waiting.player.numMisses, 0);
+        assert.equal(waiting.player.numDestroyShip, 0);
+        assert.deepEqual(waiting.player.allHitLocations, []);
+        const shipCells = Object.values(waiting.player.shipLoc).flat();
+        assert.equal(shipCells.length, 17);
+        assert.deepEqual(
+            waiting.player.board.map((cell, index) => cell === 1 ? index : null).filter((index) => index !== null),
+            [...shipCells].sort((a, b) => a - b)
+        );
+        const started = nextEvent(otherTab, 'start');
+        otherTab.emit('start');
+        await started;
         const home = nextEvent(otherTab, 'home');
         otherTab.emit('home');
         await home;
