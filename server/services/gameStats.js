@@ -34,14 +34,19 @@ async function calculateWinRate(userId) {
             throw new Error('Invalid user ID');
         }
 
-        const user = await User.findById(userId)
-        const games = await Game.find({ _id: { $in: user.games } })
-
-        // Calculate the total number of games, wins, and losses
-        const totalGames = games.length;
-        const wins = games.filter(game => game.winner.user && game.winner.user.toString() === userId.toString()).length;
-        const losses = games.filter(game => game.loser.user && game.loser.user.toString() === userId.toString()).length;
-        // Calculate win rate
+        const user = await User.findById(userId);
+        const [totals] = await Game.aggregate([
+            { $match: { _id: { $in: user.games } } },
+            {
+                $group: {
+                    _id: null,
+                    totalGames: { $sum: 1 },
+                    wins: { $sum: { $cond: [{ $eq: [{ $toString: '$winner.user' }, userId.toString()] }, 1, 0] } },
+                    losses: { $sum: { $cond: [{ $eq: [{ $toString: '$loser.user' }, userId.toString()] }, 1, 0] } }
+                }
+            }
+        ]);
+        const { totalGames, wins, losses } = totals || { totalGames: 0, wins: 0, losses: 0 };
         const winRate = totalGames > 0 ? (wins / totalGames) * 100 : 0;
 
         return {

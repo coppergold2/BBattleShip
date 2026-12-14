@@ -52,8 +52,11 @@ test('game statistics preserve recent history and win-rate results', async (t) =
     assert.deepEqual(queries[0].query, { _id: { $in: gameIds.slice(-10) } });
     assert.deepEqual(queries[0].sort, { createdAt: -1 });
     assert.deepEqual(queries[0].populated.map(({ path }) => path), ['winner.user', 'loser.user']);
+    t.mock.method(Game, 'aggregate', async (pipeline) => {
+        assert.deepEqual(pipeline[0], { $match: { _id: { $in: gameIds } } });
+        return [{ totalGames: 3, wins: 2, losses: 1 }];
+    });
     assert.deepEqual(await calculateWinRate(userId), { wins: 2, losses: 1, winRate: 67 });
-    assert.deepEqual(queries[1].query, { _id: { $in: gameIds } });
 });
 
 test('auth enforces case-insensitive accounts, password policy and rate limits', async (t) => {
@@ -88,6 +91,7 @@ test('auth enforces case-insensitive accounts, password policy and rate limits',
         populate() { return this; },
         then(resolve, reject) { return Promise.resolve([]).then(resolve, reject); }
     }));
+    mock.method(Game, 'aggregate', async () => []);
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     t.after(async () => {

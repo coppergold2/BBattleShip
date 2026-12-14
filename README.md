@@ -72,5 +72,6 @@ The app version shown in the footer comes from the root `package.json` and links
 Use npm as the package manager; `package-lock.json` is the canonical dependency lockfile. CI tests Node.js 22 and 24.
 Run frontend tests with `npm test` and backend service tests with `npm run test:server`.
 Frontend tests use Jest and React Testing Library; backend tests use Node's built-in `node:test`, including Socket.IO integration tests with mocked database access.
+The statistics integration test runs against MongoDB when `TEST_MONGODB_URI` is set; it creates and removes a uniquely named test database. Without this variable, the integration test is skipped. CI runs it with a MongoDB service.
 Run `npm run lint` to check frontend and backend code. Frontend warnings fail the gate; the backend gate permits the existing 62 warnings without allowing the total to increase. Resolve those warnings incrementally and lower the limit as they are fixed.
 Before opening a pull request, run lint, both suites and `npm run build`. The GitHub Actions workflow runs these checks on pushes and pull requests, with CI build warnings treated as failures.

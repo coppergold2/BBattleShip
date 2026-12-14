@@ -40,6 +40,7 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         populate() { return this; },
         then(resolve, reject) { return Promise.resolve([]).then(resolve, reject); }
     }));
+    mock.method(Game, 'aggregate', async () => []);
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     t.after(async () => {
