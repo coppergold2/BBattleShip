@@ -54,6 +54,8 @@ The website is primarily designed for desktop screens but is also optimized for 
 
 For keyboard play, use Tab to reach a ship option or board. On a board, use the arrow keys to move between cells, Home or End to move to the start or end of a row, and Enter or Space to select a cell. Use the Flip button to change ship orientation.
 
+For local reconnect testing in development, use `window.__battleShipReconnectTest.disconnect()` in the browser console to pause retries and disconnect, then use `window.__battleShipReconnectTest.reconnect()` to reconnect. These controls are not available in production.
+
 ## Project layout
 
 - `src/` contains the Create React App entry point, app-level styles, tests, and API/socket clients.
