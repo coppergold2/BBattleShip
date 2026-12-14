@@ -46,7 +46,7 @@ test('concurrent game completions share one save and update the human history on
     assert.equal(saved.isCompleted, true);
     assert.equal(update.mock.callCount(), 1);
     assert.deepEqual(update.mock.calls[0].arguments, [
-        userId, { $addToSet: { games: saved._id } }, { new: true }
+        userId, { $addToSet: { games: saved._id } }, { returnDocument: 'after' }
     ]);
 });
 
@@ -69,7 +69,7 @@ test('a multiplayer forfeit saves an incomplete result for both histories', asyn
     assert.equal(String(saved.loser.user), loserId);
     assert.equal(update.mock.callCount(), 2);
     assert.deepEqual(update.mock.calls.map((call) => call.arguments), [
-        [winnerId, { $addToSet: { games: saved._id } }, { new: true }],
-        [loserId, { $addToSet: { games: saved._id } }, { new: true }]
+        [winnerId, { $addToSet: { games: saved._id } }, { returnDocument: 'after' }],
+        [loserId, { $addToSet: { games: saved._id } }, { returnDocument: 'after' }]
     ]);
 });
