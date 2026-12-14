@@ -5,6 +5,7 @@ MongoDB 4.4 or newer is required by the database driver; use a MongoDB release t
 3. Run `npm start` to start the Vite frontend on port 3000 and the backend together.
 
 To run only the backend (for example, when the frontend is hosted separately), use `npm run start:server`. The backend serves the production frontend from the root `build/` directory when that directory is present.
+To test the built frontend locally at `http://localhost:3001`, add `CLIENT_ORIGINS=http://localhost:3001` to your local `.env` file and restart the backend. If `CLIENT_ORIGINS` is already set, append the origin to its comma-separated list instead. This setting is for local testing; configure deployed origins separately.
 4.  Aimed to store and manage all the game state in the server side and the AI should be good, if not AGI
 
 Create a `.env` file with the following local-development values. Keep secrets server-side and configure origins/URLs for deployment:

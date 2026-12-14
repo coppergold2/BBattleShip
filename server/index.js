@@ -281,7 +281,7 @@ app.use('/api', (req, res) => {
 });
 
 // Serve React app for any route not handled by API
-app.get('*', (req, res) => {
+app.get('/{*splat}', (req, res) => {
     res.sendFile(path.join(buildDirectory, 'index.html'));
 });
 
