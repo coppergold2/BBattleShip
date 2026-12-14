@@ -10,7 +10,7 @@ test('removes the empty ship-options area after every ship is placed', () => {
       isFlipped={false}
       activeShip={null}
       placedShips={['carrier', 'battleship', 'cruiser', 'submarine', 'destroyer']}
-      handleShipOptionClick={jest.fn()}
+      handleShipOptionClick={vi.fn()}
     />
   );
 
@@ -23,7 +23,7 @@ test('keeps remaining ship options visible while ships are unplaced', () => {
       isFlipped={false}
       activeShip="destroyer"
       placedShips={['carrier', 'battleship', 'cruiser', 'submarine']}
-      handleShipOptionClick={jest.fn()}
+      handleShipOptionClick={vi.fn()}
     />
   );
 
@@ -33,7 +33,7 @@ test('keeps remaining ship options visible while ships are unplaced', () => {
 
 test('ship options are named toggle buttons that can be selected with the keyboard', async () => {
   const user = userEvent.setup();
-  const handleShipOptionClick = jest.fn();
+  const handleShipOptionClick = vi.fn();
   const { rerender } = render(
     <ShipOptions isFlipped={false} activeShip={null} placedShips={[]}
       handleShipOptionClick={handleShipOptionClick} />

@@ -542,7 +542,7 @@ const App = () => {
         <div className="loading-overlay" role="status" aria-live="polite">
           <div className="loading-content">
             <img
-              src="./spinner.svg"
+              src={`${import.meta.env.BASE_URL}spinner.svg`}
               alt={isReconnecting ? "" : "Loading..."}
               className="spinner"
             />
@@ -655,7 +655,7 @@ const App = () => {
       ) : null}
       <hr style={{ marginTop: "5rem", borderColor: "#ccc" }} />
       <footer className="footer">
-        MIT Licensed · <a href="https://github.com/coppergold2/BBattleShip" style={{ color: "#dfff00" }} target="_blank" rel="noopener noreferrer">View Source on GitHub</a> · <a className="footer-version-link" href={`${process.env.PUBLIC_URL || ''}/release-notes.html`} target="_blank" rel="noopener noreferrer" aria-label={`Version ${packageJson.version} release notes (opens in a new tab)`}>Version {packageJson.version}</a>
+        MIT Licensed · <a href="https://github.com/coppergold2/BBattleShip" style={{ color: "#dfff00" }} target="_blank" rel="noopener noreferrer">View Source on GitHub</a> · <a className="footer-version-link" href={`${import.meta.env.BASE_URL}release-notes.html`} target="_blank" rel="noopener noreferrer" aria-label={`Version ${packageJson.version} release notes (opens in a new tab)`}>Version {packageJson.version}</a>
       </footer>
     </>
   );

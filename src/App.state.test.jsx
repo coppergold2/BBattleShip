@@ -4,19 +4,19 @@ import Game from './components/Game';
 import api from './services/api';
 import { createSocket } from './services/socket';
 
-jest.mock('./components/Game', () => jest.fn(() => null));
-jest.mock('./services/api', () => ({
+vi.mock('./components/Game', () => ({ default: vi.fn(() => null) }));
+vi.mock('./services/api', () => ({
   __esModule: true,
-  default: { get: jest.fn(), post: jest.fn() },
+  default: { get: vi.fn(), post: vi.fn() },
 }));
-jest.mock('./services/socket', () => ({ createSocket: jest.fn() }));
+vi.mock('./services/socket', () => ({ createSocket: vi.fn() }));
 
 test('socket board updates preserve previous cell snapshots', async () => {
   const socket = {
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socket);
   api.get.mockResolvedValue({

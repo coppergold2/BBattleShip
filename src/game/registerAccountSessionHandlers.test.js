@@ -1,20 +1,20 @@
 import { registerAccountSessionHandlers } from './registerAccountSessionHandlers';
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 test('logs out locally and stops loading when another session logs out', () => {
-  const socket = { on: jest.fn() };
-  const logoutTasks = jest.fn();
-  const setIsLoading = jest.fn();
-  const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
+  const socket = { on: vi.fn() };
+  const logoutTasks = vi.fn();
+  const setIsLoading = vi.fn();
+  const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
   registerAccountSessionHandlers(socket, {
-    reset: jest.fn(),
-    setIsLoggedIn: jest.fn(),
-    setConnectionStatus: jest.fn(),
-    setHomeStats: jest.fn(),
-    setInfo: jest.fn(),
+    reset: vi.fn(),
+    setIsLoggedIn: vi.fn(),
+    setConnectionStatus: vi.fn(),
+    setHomeStats: vi.fn(),
+    setInfo: vi.fn(),
     setIsLoading,
     logoutTasks,
   });

@@ -7,20 +7,20 @@ import packageJson from '../package.json';
 import api from './services/api';
 import { createSocket } from './services/socket';
 
-jest.mock('./services/api', () => ({
+vi.mock('./services/api', () => ({
   __esModule: true,
   default: {
-    get: jest.fn(),
-    post: jest.fn(),
+    get: vi.fn(),
+    post: vi.fn(),
   },
 }));
 
-jest.mock('./services/socket', () => ({
-  createSocket: jest.fn(() => ({
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+vi.mock('./services/socket', () => ({
+  createSocket: vi.fn(() => ({
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   })),
 }));
 
@@ -39,20 +39,20 @@ beforeEach(() => {
   api.post.mockReset();
   createSocket.mockReset();
   createSocket.mockImplementation(() => ({
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   }));
 });
 
 afterEach(() => {
-  jest.useRealTimers();
-  jest.restoreAllMocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 test('checks the API session and shows the login form when signed out', async () => {
-  const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   render(<App />);
 
   expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
@@ -63,14 +63,14 @@ test('checks the API session and shows the login form when signed out', async ()
   const releaseNotes = screen.getByRole('link', {
     name: `Version ${packageJson.version} release notes (opens in a new tab)`,
   });
-  expect(releaseNotes).toHaveAttribute('href', `${process.env.PUBLIC_URL || ''}/release-notes.html`);
+  expect(releaseNotes).toHaveAttribute('href', `${import.meta.env.BASE_URL}release-notes.html`);
   expect(releaseNotes).toHaveAttribute('target', '_blank');
   expect(releaseNotes).toHaveAttribute('rel', 'noopener noreferrer');
   expect(api.get).toHaveBeenCalledWith('/api/auth/session');
 });
 
 test('reports unexpected session restoration errors', async () => {
-  const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   api.get.mockRejectedValue(new Error('Network error'));
   render(<App />);
 
@@ -81,10 +81,10 @@ test('reports unexpected session restoration errors', async () => {
 test('keyboard placement previews and blocks invalid positions before sending a valid placement', async () => {
   const user = userEvent.setup();
   const socketInstance = {
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.get.mockResolvedValue({
@@ -297,7 +297,7 @@ test.each([
 });
 
 test('sends login credentials to the auth API and opens a socket after success', async () => {
-  const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+  const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   api.post.mockResolvedValue({
     data: {
       id: 'user-id',
@@ -328,12 +328,12 @@ test('sends login credentials to the auth API and opens a socket after success',
 });
 
 test('distinguishes transient socket errors from authentication failures', async () => {
-  const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
+  const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
   const socketInstance = {
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -389,10 +389,10 @@ test('requests session reconciliation when the socket connects without recovery'
     id: 'socket-id',
     recovered: false,
     connected: true,
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -434,10 +434,10 @@ test('offers a reconnect action when a disconnected game is available', async ()
     id: 'socket-id',
     recovered: false,
     connected: true,
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -617,10 +617,10 @@ test('resumes single-player ship placement after an unexpected disconnect', asyn
     id: 'socket-id',
     recovered: false,
     connected: true,
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -749,10 +749,10 @@ test.each([
     id: 'socket-id',
     recovered: false,
     connected: true,
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -862,10 +862,10 @@ test('keeps the last online count visible during a transient disconnect', async 
   const socketInstance = {
     id: 'socket-id',
     recovered: false,
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -915,13 +915,13 @@ test('shows the authentication error returned by the login API', async () => {
 });
 
 test('keeps the session after a logout error and signs out on retry', async () => {
-  const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
+  const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
   const socketInstance = {
     id: 'socket-id',
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.get.mockResolvedValue({
@@ -1005,10 +1005,10 @@ test('registers a player with trimmed profile fields and connects after success'
 
 test('handles an opponent quit and returns home with updated game statistics', async () => {
   const socketInstance = {
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({
@@ -1056,10 +1056,10 @@ test('handles an opponent quit and returns home with updated game statistics', a
 
 test('offers a server-validated claim-win confirmation when the opponent disconnects', async () => {
   const socketInstance = {
-    on: jest.fn().mockReturnThis(),
-    emit: jest.fn(),
-    off: jest.fn(),
-    disconnect: jest.fn(),
+    on: vi.fn().mockReturnThis(),
+    emit: vi.fn(),
+    off: vi.fn(),
+    disconnect: vi.fn(),
   };
   createSocket.mockReturnValue(socketInstance);
   api.post.mockResolvedValue({

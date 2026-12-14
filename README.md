@@ -1,8 +1,8 @@
-Built with React and Node JS, Express, socket.io and Mongo DB
+Built with React, Vite, Node.js, Express, Socket.IO and MongoDB.
 Pre. need to install mongoDB
 1. Run `npm install` to install required packages.
 2. Start MongoDB.
-3. Run `npm start` to start the React frontend and backend together.
+3. Run `npm start` to start the Vite frontend on port 3000 and the backend together.
 
 To run only the backend (for example, when the frontend is hosted separately), use `npm run start:server`. The backend serves the production frontend from the root `build/` directory when that directory is present.
 4.  Aimed to store and manage all the game state in the server side and the AI should be good, if not AGI
@@ -14,9 +14,9 @@ JWT_SECRET=generate your own JWT secret key
 
 CLIENT_ORIGIN=http://localhost:3000
 
-REACT_APP_API_URL=http://localhost:3001
+VITE_API_URL=http://localhost:3001
 
-For local development, the React development server proxies API and Socket.IO requests to `http://localhost:3001`; the `REACT_APP_API_URL` value can therefore be omitted. For a separately hosted frontend, set `REACT_APP_API_URL` and `REACT_APP_SOCKET_URL` to the backend's public origin and configure `CLIENT_ORIGIN` (or comma-separated `CLIENT_ORIGINS`) on the backend to the frontend origin(s). These `REACT_APP_*` variables are public build-time URLs and must not contain secrets.
+For local development, Vite proxies API and Socket.IO requests to `http://localhost:3001`; the `VITE_API_URL` value can therefore be omitted. For a separately hosted frontend, set `VITE_API_URL` and optionally `VITE_SOCKET_URL` to the backend's public origin and configure `CLIENT_ORIGIN` (or comma-separated `CLIENT_ORIGINS`) on the backend to the frontend origin(s). Existing `REACT_APP_API_URL` and `REACT_APP_SOCKET_URL` settings remain supported as fallbacks. These frontend variables are public build-time URLs and must not contain secrets.
 
 Login and registration compare email addresses case-insensitively. On startup the server creates a unique case-insensitive email index; if existing accounts differ only by email case, startup fails instead of selecting an arbitrary account. Before deployment, back up the database and identify conflicts in `mongosh` with:
 
@@ -58,7 +58,7 @@ For local reconnect testing in development, use `window.__battleShipReconnectTes
 
 ## Project layout
 
-- `src/` contains the Create React App entry point, app-level styles, tests, and API/socket clients.
+- `src/` contains the React entry point, app-level styles, tests, and API/socket clients.
 - `src/components/` contains reusable game and account UI components.
 - `src/game/` contains frontend game-state helpers and socket handlers, including account-session, connection lifecycle, board restoration, ship placement, game lifecycle and exit, confirmations, and notifications.
 - `src/services/` contains the API and socket clients and authentication actions.
@@ -69,9 +69,9 @@ For local reconnect testing in development, use `window.__battleShipReconnectTes
 
 The app version shown in the footer comes from the root `package.json` and links to the release history. Use semantic versioning for releases and update the version with `npm version patch`, `npm version minor`, or `npm version major`; npm keeps `package-lock.json` in sync. Add player-facing notes for each release to the top of `public/release-notes.html` without removing previous entries. The published history starts with version 0.4.0.
 
-Use npm as the package manager; `package-lock.json` is the canonical dependency lockfile. CI tests Node.js 22 and 24.
+Use npm as the package manager; `package-lock.json` is the canonical dependency lockfile. Node.js 22.12 or later within the supported 22, 24, and 26+ release lines is required. CI tests Node.js 22 and 24.
 Run frontend tests with `npm test` and backend service tests with `npm run test:server`.
-Frontend tests use Jest and React Testing Library; backend tests use Node's built-in `node:test`, including Socket.IO integration tests with mocked database access.
+Frontend tests use Vitest and React Testing Library (`npm run test:watch` runs them in watch mode); backend tests use Node's built-in `node:test`, including Socket.IO integration tests with mocked database access.
 The statistics integration test runs against MongoDB when `TEST_MONGODB_URI` is set; it creates and removes a uniquely named test database. Without this variable, the integration test is skipped. CI runs it with a MongoDB service.
 Run `npm run lint` to check frontend and backend code. Frontend warnings fail the gate; the backend gate permits the existing 62 warnings without allowing the total to increase. Resolve those warnings incrementally and lower the limit as they are fixed.
 Before opening a pull request, run lint, both suites and `npm run build`. The GitHub Actions workflow runs these checks on pushes and pull requests, with CI build warnings treated as failures.

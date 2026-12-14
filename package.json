@@ -1,6 +1,6 @@
 {
   "name": "battleship",
-  "version": "0.5.31",
+  "version": "0.5.32",
   "private": true,
   "proxy": "http://localhost:3001",
   "dependencies": {
@@ -16,25 +16,35 @@
     "mongoose": "^8.4.3",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-scripts": "5.0.1",
     "socket.io": "^4.7.5",
     "socket.io-client": "^4.7.5",
     "uuid": "^8.3.2",
     "web-vitals": "^2.1.4"
   },
   "scripts": {
-    "start": "concurrently \"cross-env BROWSER=none react-scripts start\" \"node server/index.js\"",
+    "start": "concurrently \"vite\" \"node server/index.js\"",
     "start:server": "node server/index.js",
-    "build": "react-scripts build",
-    "lint": "eslint src --max-warnings 0 && eslint server --max-warnings 62",
-    "test": "react-scripts test",
-    "test:server": "node --test server/auth.test.js server/proxy.test.js server/reconnectNotifications.test.js server/socket/abandonGame.test.js server/services/reconnectExpiry.test.js server/services/reconnectExpiryPolicy.test.js server/services/finishedReconnectPolicy.test.js server/services/roomLifecycle.test.js server/services/gameResult.test.js server/services/gameStats.test.js server/services/battleshipRules.test.js server/services/shipReveal.test.js server/services/chatMessages.test.js server/services/quitOutcome.test.js",
-    "eject": "react-scripts eject"
+    "build": "vite build",
+    "lint": "eslint src --ext .js,.jsx --max-warnings 0 && eslint server --max-warnings 62",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:server": "node --test server/auth.test.js server/proxy.test.js server/staticAssets.test.js server/reconnectNotifications.test.js server/socket/abandonGame.test.js server/services/reconnectExpiry.test.js server/services/reconnectExpiryPolicy.test.js server/services/finishedReconnectPolicy.test.js server/services/roomLifecycle.test.js server/services/gameResult.test.js server/services/gameStats.test.js server/services/battleshipRules.test.js server/services/shipReveal.test.js server/services/chatMessages.test.js server/services/quitOutcome.test.js"
   },
   "eslintConfig": {
     "extends": [
       "react-app",
       "react-app/jest"
+    ],
+    "overrides": [
+      {
+        "files": [
+          "**/*.test.js",
+          "**/*.test.jsx"
+        ],
+        "globals": {
+          "vi": "readonly"
+        }
+      }
     ]
   },
   "browserslist": {
@@ -54,8 +64,15 @@
     "@testing-library/jest-dom": "~6.9.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.1",
+    "@vitejs/plugin-react": "^6.3.1",
     "concurrently": "^8.2.2",
-    "cross-env": "^7.0.3",
-    "eslint": "^8.57.1"
+    "eslint": "^8.57.1",
+    "eslint-config-react-app": "^7.0.1",
+    "jsdom": "~27.3.0",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   }
 }

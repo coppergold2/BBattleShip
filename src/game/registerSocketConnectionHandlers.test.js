@@ -1,35 +1,35 @@
 import { registerSocketConnectionHandlers } from './registerSocketConnectionHandlers';
 
 afterEach(() => {
-  jest.useRealTimers();
-  jest.restoreAllMocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 test('reconnects after a server disconnect triggered by a game takeover', () => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   const socket = {
-    on: jest.fn(),
-    connect: jest.fn(),
+    on: vi.fn(),
+    connect: vi.fn(),
   };
   const socketRef = { current: socket };
   const serverRequestedSocketDisconnect = { current: false };
-  const setConnectionStatus = jest.fn();
-  const setIsLoading = jest.fn();
-  const reset = jest.fn();
-  const setInfo = jest.fn();
+  const setConnectionStatus = vi.fn();
+  const setIsLoading = vi.fn();
+  const reset = vi.fn();
+  const setInfo = vi.fn();
   registerSocketConnectionHandlers(socket, socketRef, {
     heartbeatInterval: { current: null },
     serverRequestedSocketDisconnect,
     setConnectionStatus,
-    setReconnectAvailable: jest.fn(),
-    setReconnectInAnotherTab: jest.fn(),
-    setReconnectFinished: jest.fn(),
+    setReconnectAvailable: vi.fn(),
+    setReconnectInAnotherTab: vi.fn(),
+    setReconnectFinished: vi.fn(),
     setIsLoading,
-    setIsLoggedIn: jest.fn(),
-    setHomeStats: jest.fn(),
+    setIsLoggedIn: vi.fn(),
+    setHomeStats: vi.fn(),
     setInfo,
     reset,
-    logoutTasks: jest.fn(),
+    logoutTasks: vi.fn(),
   });
   const handlerFor = (event) => socket.on.mock.calls
     .find(([registeredEvent]) => registeredEvent === event)[1];
@@ -46,6 +46,6 @@ test('reconnects after a server disconnect triggered by a game takeover', () => 
   expect(setConnectionStatus).toHaveBeenCalledWith('reconnecting');
   expect(setIsLoading).toHaveBeenCalledWith(false);
 
-  jest.advanceTimersByTime(0);
+  vi.advanceTimersByTime(0);
   expect(socket.connect).toHaveBeenCalledTimes(1);
 });

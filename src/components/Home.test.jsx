@@ -55,8 +55,8 @@ test('supports an empty match history and zero recent win rate', () => {
 });
 
 test('dispatches the selected game mode', () => {
-  const handleSinglePlayerClick = jest.fn();
-  const handleMultiPlayerClick = jest.fn();
+  const handleSinglePlayerClick = vi.fn();
+  const handleMultiPlayerClick = vi.fn();
   render(
     <Home
       homeStats={homeStats}

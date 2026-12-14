@@ -1,20 +1,18 @@
 import { renderHook } from '@testing-library/react';
 import { useReconnectTestControls } from './useReconnectTestControls';
 
-const originalNodeEnv = process.env.NODE_ENV;
-
 afterEach(() => {
-  process.env.NODE_ENV = originalNodeEnv;
-  jest.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 test('exposes reconnect controls in development and removes them on unmount', () => {
-  process.env.NODE_ENV = 'development';
-  jest.spyOn(console, 'info').mockImplementation(() => {});
+  vi.stubEnv('DEV', true);
+  vi.spyOn(console, 'info').mockImplementation(() => {});
   const socket = {
     connected: true,
-    io: { reconnection: jest.fn(), engine: { close: jest.fn() } },
-    connect: jest.fn(),
+    io: { reconnection: vi.fn(), engine: { close: vi.fn() } },
+    connect: vi.fn(),
   };
   const { unmount } = renderHook(() => useReconnectTestControls({ current: socket }));
 
@@ -32,7 +30,7 @@ test('exposes reconnect controls in development and removes them on unmount', ()
 });
 
 test('does not expose reconnect controls outside development', () => {
-  process.env.NODE_ENV = 'production';
+  vi.stubEnv('DEV', false);
   const { unmount } = renderHook(() => useReconnectTestControls({ current: null }));
 
   expect(window.__battleShipReconnectTest).toBeUndefined();
@@ -40,7 +38,7 @@ test('does not expose reconnect controls outside development', () => {
 });
 
 test('rejects reconnect test actions when the socket is in the wrong state', () => {
-  process.env.NODE_ENV = 'development';
+  vi.stubEnv('DEV', true);
   const socketRef = { current: null };
   const { unmount } = renderHook(() => useReconnectTestControls(socketRef));
 

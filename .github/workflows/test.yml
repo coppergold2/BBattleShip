@@ -36,5 +36,5 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run test:server
-      - run: npm test -- --watchAll=false --runInBand
+      - run: npm test
       - run: npm run build

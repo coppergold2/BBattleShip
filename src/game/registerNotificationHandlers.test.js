@@ -4,17 +4,17 @@ const getHandler = (socket, event) => socket.on.mock.calls
   .find(([registeredEvent]) => registeredEvent === event)[1];
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 test('shows unavailable attack locations as in-app information, not a browser alert', () => {
-  const socket = { on: jest.fn() };
-  const setInfo = jest.fn();
-  const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
+  const socket = { on: vi.fn() };
+  const setInfo = vi.fn();
+  const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
   registerNotificationHandlers(socket, {
     setInfo,
-    setIsLoading: jest.fn(),
-    setNumOnline: jest.fn(),
+    setIsLoading: vi.fn(),
+    setNumOnline: vi.fn(),
   });
 
   getHandler(socket, 'alert')('This location is not available to attack');
@@ -27,10 +27,10 @@ test('shows unavailable attack locations as in-app information, not a browser al
 });
 
 test('routes info, home errors, and online-count updates to their app state setters', () => {
-  const socket = { on: jest.fn() };
-  const setInfo = jest.fn();
-  const setIsLoading = jest.fn();
-  const setNumOnline = jest.fn();
+  const socket = { on: vi.fn() };
+  const setInfo = vi.fn();
+  const setIsLoading = vi.fn();
+  const setNumOnline = vi.fn();
   registerNotificationHandlers(socket, { setInfo, setIsLoading, setNumOnline });
 
   getHandler(socket, 'info')('Game information');

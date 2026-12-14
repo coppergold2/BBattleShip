@@ -73,9 +73,18 @@ const corsOptions = {
   credentials: true
 };
 
-app.use(cors(corsOptions));
-
 app.use(helmet());
+
+const buildDirectory = path.join(projectRoot, 'build');
+// Vite modules send Origin even for same-origin requests; public assets need no API CORS rejection.
+app.use('/assets', (req, res, next) => {
+    res.vary('Origin');
+    next();
+}, cors({
+    ...corsOptions,
+    origin: (origin, callback) => callback(null, isAllowedOrigin(origin))
+}), express.static(path.join(buildDirectory, 'assets')));
+app.use(cors(corsOptions));
 
 const RECONNECT_GRACE_PERIOD_MS = 5 * 60 * 1000;
 
@@ -265,7 +274,6 @@ function startBackgroundTasks() {
 }
 
 // Serve static files from React
-const buildDirectory = path.join(projectRoot, 'build');
 app.use(express.static(buildDirectory));
 
 app.use('/api', (req, res) => {

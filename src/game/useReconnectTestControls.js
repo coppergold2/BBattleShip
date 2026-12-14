@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 export const useReconnectTestControls = (socket) => {
   useEffect(() => {
-    if (process.env.NODE_ENV !== 'development') return;
+    if (!import.meta.env.DEV) return;
 
     const disconnectForReconnectTest = () => {
       const currentSocket = socket.current;

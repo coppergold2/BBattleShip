@@ -2,18 +2,18 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import Login from './Login';
 
 const baseProps = {
-  handleFormChange: jest.fn(),
-  handleLogin: jest.fn(),
-  handleRegister: jest.fn(),
-  handleNewUserClick: jest.fn(),
-  handleBackClick: jest.fn(),
+  handleFormChange: vi.fn(),
+  handleLogin: vi.fn(),
+  handleRegister: vi.fn(),
+  handleNewUserClick: vi.fn(),
+  handleBackClick: vi.fn(),
   form: { username: ' Fleet Captain ', email: ' captain@example.com ', password: 'secret' },
   register: false,
   authError: '',
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 test('submits trimmed login email and the entered password', () => {
