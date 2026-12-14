@@ -61,6 +61,7 @@ For local reconnect testing in development, use `window.__battleShipReconnectTes
 - `src/` contains the Create React App entry point, app-level styles, tests, and API/socket clients.
 - `src/components/` contains reusable game and account UI components.
 - `src/game/` contains frontend game-state helpers and socket handlers, including account-session, connection lifecycle, board restoration, ship placement, game lifecycle and exit, confirmations, and notifications.
+- `src/services/` contains the API and socket clients and authentication actions.
 - `server/index.js` is the Express and Socket.IO backend entry point.
 - `server/socket/` contains the Socket.IO connection coordinator and event handlers.
 - `server/routes/` contains HTTP routes; `server/models/` contains the Mongoose models; `server/services/` contains game-session, room-lifecycle, AI, combat, result persistence, statistics, and other backend helpers.

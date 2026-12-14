@@ -907,6 +907,42 @@ test('shows the authentication error returned by the login API', async () => {
   expect(createSocket).not.toHaveBeenCalled();
 });
 
+test('keeps the session after a logout error and signs out on retry', async () => {
+  const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
+  const socketInstance = {
+    id: 'socket-id',
+    on: jest.fn().mockReturnThis(),
+    emit: jest.fn(),
+    off: jest.fn(),
+    disconnect: jest.fn(),
+  };
+  createSocket.mockReturnValue(socketInstance);
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id',
+      userName: 'Player',
+      games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  api.post
+    .mockRejectedValueOnce({ response: { data: { message: 'Please try again' } } })
+    .mockResolvedValueOnce({});
+  render(<App />);
+
+  const logoutButton = await screen.findByRole('button', { name: 'Logout' });
+  await userEvent.click(logoutButton);
+  await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Logout error: Please try again'));
+  expect(screen.getByRole('button', { name: 'Logout' })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+  expect(socketInstance.disconnect).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Logout' }));
+  expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+  expect(api.post).toHaveBeenCalledWith('/api/auth/logout', { socketId: 'socket-id' });
+  expect(socketInstance.disconnect).toHaveBeenCalledTimes(1);
+});
+
 test('clears authentication errors and fields when switching form modes', async () => {
   api.post.mockRejectedValue({
     response: { data: { message: 'Invalid email or password' } },
