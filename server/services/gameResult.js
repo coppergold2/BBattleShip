@@ -48,7 +48,7 @@ const handleGameEndDB = async (gameRooms, hitter, receiver, gameEndType, roomCod
                     User.findByIdAndUpdate(
                         hitter,
                         { $addToSet: { games: savedGame._id } },
-                        { new: true }
+                        { returnDocument: 'after' }
                     )
                 );
             }
@@ -57,7 +57,7 @@ const handleGameEndDB = async (gameRooms, hitter, receiver, gameEndType, roomCod
                     User.findByIdAndUpdate(
                         receiver,
                         { $addToSet: { games: savedGame._id } },
-                        { new: true }
+                        { returnDocument: 'after' }
                     )
                 );
             }

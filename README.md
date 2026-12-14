@@ -1,5 +1,5 @@
 Built with React, Vite, Node.js, Express, Socket.IO and MongoDB.
-Pre. need to install mongoDB
+MongoDB 4.4 or newer is required by the database driver; use a MongoDB release that is still supported.
 1. Run `npm install` to install required packages.
 2. Start MongoDB.
 3. Run `npm start` to start the Vite frontend on port 3000 and the backend together.
@@ -72,6 +72,6 @@ The app version shown in the footer comes from the root `package.json` and links
 Use npm as the package manager; `package-lock.json` is the canonical dependency lockfile. Node.js 22.12 or later within the supported 22, 24, and 26+ release lines is required. CI tests Node.js 22 and 24.
 Run frontend tests with `npm test` and backend service tests with `npm run test:server`.
 Frontend tests use Vitest and React Testing Library (`npm run test:watch` runs them in watch mode); backend tests use Node's built-in `node:test`, including Socket.IO integration tests with mocked database access.
-The statistics integration test runs against MongoDB when `TEST_MONGODB_URI` is set; it creates and removes a uniquely named test database. Without this variable, the integration test is skipped. CI runs it with a MongoDB service.
+The database integration tests run against MongoDB when `TEST_MONGODB_URI` is set; each creates and removes a uniquely named test database. Without this variable, these tests are skipped. CI runs them with a MongoDB service.
 Run `npm run lint` to check frontend and backend code. Frontend warnings fail the gate; the backend gate permits the existing 62 warnings without allowing the total to increase. Resolve those warnings incrementally and lower the limit as they are fixed.
 Before opening a pull request, run lint, both suites and `npm run build`. The GitHub Actions workflow runs these checks on pushes and pull requests, with CI build warnings treated as failures.
