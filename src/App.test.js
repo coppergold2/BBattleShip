@@ -193,6 +193,13 @@ test('restarts a round while keeping the placed ships', async () => {
   expect(screen.getByRole('button', { name: 'Start Game' })).toBeInTheDocument();
   expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, destroyer ship, select ship to reposition' })).toBeInTheDocument();
   expect(screen.queryByText('Number of Hits: 1')).not.toBeInTheDocument();
+
+  act(() => {
+    handlerFor('start')();
+    handlerFor('turn')();
+  });
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, destroyer ship' })).toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 3, column 1, not attacked, attack' })).toBeInTheDocument();
 });
 
 test('applies combat updates to both boards, counters and turn', async () => {

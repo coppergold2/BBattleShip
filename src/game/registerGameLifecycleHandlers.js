@@ -1,3 +1,5 @@
+import { createEmptyOpponentBoard } from './emptyBoards';
+
 export const registerGameLifecycleHandlers = (socket, {
   setHomeConfirmation,
   setPendingGameStart,
@@ -25,23 +27,13 @@ export const registerGameLifecycleHandlers = (socket, {
   });
 
   socket.on('start', () => {
-    setObCellClass(Array.from({ length: 100 }, () => ({
-      shipName: null,
-      hit: false,
-      miss: false,
-      destroy: false
-    })));
+    setObCellClass(createEmptyOpponentBoard());
     setStart(true);
     setInfo("You started the game, it's your turn to attack");
   });
 
   socket.on("restartGame", () => {
-    setObCellClass(Array.from({ length: 100 }, () => ({
-      shipName: null,
-      hit: false,
-      miss: false,
-      destroy: false
-    })));
+    setObCellClass(createEmptyOpponentBoard());
     setPbCellClass((oldCells) => oldCells.map((cell) => ({
       ...cell,
       ohit: false,
@@ -64,12 +56,7 @@ export const registerGameLifecycleHandlers = (socket, {
 
   socket.on('ostart', () => {
     socket.emit("ostart");
-    setObCellClass(Array.from({ length: 100 }, () => ({
-      shipName: null,
-      hit: false,
-      miss: false,
-      destroy: false
-    })));
+    setObCellClass(createEmptyOpponentBoard());
     setStart(true);
     setTurn(false);
   });

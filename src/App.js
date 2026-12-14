@@ -7,6 +7,7 @@ import Login from './components/Login'
 import { useAuthForm } from './components/useAuthForm';
 import ReconnectBanner from './components/ReconnectBanner'
 import { getShipPlacementPreview } from './game/shipPlacementPreview';
+import { createEmptyPlayerBoard, createEmptyOpponentBoard } from './game/emptyBoards';
 import { registerPlacementHandlers } from './game/registerPlacementHandlers';
 import { registerCombatHandlers } from './game/registerCombatHandlers';
 import { registerRestoreHandlers } from './game/registerRestoreHandlers';
@@ -35,22 +36,8 @@ const App = () => {
   const [info, setInfo] = useState("Select Your Mode");
   const [turn, setTurn] = useState(null);
   const [start, setStart] = useState(false);
-  const [obCellClass, setObCellClass] = useState(
-    Array.from({ length: 100 }, () => ({
-      shipName: null,
-      hit: false,
-      miss: false,
-      destroy: false
-    }))
-  );
-
-  const [pbCellClass, setPbCellClass] = useState(
-    Array.from({ length: 100 }, () => ({
-      shipName: null,
-      ohit: false,
-      omiss: false
-    }))
-  );
+  const [obCellClass, setObCellClass] = useState(createEmptyOpponentBoard);
+  const [pbCellClass, setPbCellClass] = useState(createEmptyPlayerBoard);
 
   //const [multiPlayerGameFull, setGameFull] = useState(false);
   const [chatEnable, setChatEnable] = useState(true);
@@ -116,20 +103,8 @@ const App = () => {
     setTurn(null);
     setStart(false);
     setGameFinished(false);
-    setObCellClass(Array.from({ length: 100 }, () => (
-      {
-        shipName: null,
-        hit: false,
-        miss: false,
-        destroy: false
-      })));
-    setPbCellClass(
-      Array.from({ length: 100 }, () => (
-        {
-          shipName: null,
-          ohit: false,
-          omiss: false
-        })))
+    setObCellClass(createEmptyOpponentBoard());
+    setPbCellClass(createEmptyPlayerBoard());
     //setGameFull(false);
     setPlacedShips([]);
     setActiveShip(null);

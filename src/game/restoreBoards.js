@@ -1,9 +1,7 @@
+import { createEmptyPlayerBoard, createEmptyOpponentBoard } from './emptyBoards';
+
 export const createPlacementBoard = (shipLoc) => {
-  const cells = Array.from({ length: 100 }, () => ({
-    shipName: null,
-    ohit: false,
-    omiss: false,
-  }));
+  const cells = createEmptyPlayerBoard();
 
   Object.entries(shipLoc).forEach(([ship, locations]) => {
     locations.forEach((location) => {
@@ -26,12 +24,7 @@ export const createRestoredPlayerBoard = (player) => {
 };
 
 export const createRestoredOpponentBoard = (player, allMissLocations, destroyedShips, unhitShips) => {
-  const cells = Array.from({ length: 100 }, () => ({
-    shipName: null,
-    hit: false,
-    miss: false,
-    destroy: false,
-  }));
+  const cells = createEmptyOpponentBoard();
 
   for (let pos of player.allHitLocations) {
     cells[pos].hit = true;
