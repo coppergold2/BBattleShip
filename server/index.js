@@ -216,7 +216,7 @@ io.use((socket, next) => {
         return next(new Error("Authentication error: No cookies"));
     }
 
-    const parsedCookies = cookie.parse(cookies);
+    const parsedCookies = cookie.parseCookie(cookies);
     const token = parsedCookies.token;
 
     if (!token) {

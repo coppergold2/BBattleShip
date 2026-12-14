@@ -121,14 +121,14 @@ test('auth enforces case-insensitive accounts, password policy and rate limits',
     assert.equal(response.status, 401);
     response = await fetch(`${url}/api/auth/session`, { headers: { Cookie: 'token=invalid' } });
     assert.equal(response.status, 401);
-    response = await fetch(`${url}/api/auth/session`, { headers: { Cookie: tokenCookie } });
+    response = await fetch(`${url}/api/auth/session`, { headers: { Cookie: `theme=dark; ${tokenCookie}` } });
     assert.equal(response.status, 200);
     assert.equal((await response.json()).id, String(users[0]._id));
     assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
 
     response = await fetch(`${url}/api/auth/logout`, {
         method: 'POST',
-        headers: { Cookie: tokenCookie }
+        headers: { Cookie: `theme=dark; ${tokenCookie}` }
     });
     assert.equal(response.status, 200);
     assert.equal(users[0].isLoggedIn, false);

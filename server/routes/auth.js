@@ -77,7 +77,7 @@ function createAuthRouter({ findLast10GamesForUser, calculateWinRate, notifyLogo
 
     router.get('/session', async (req, res) => {
         try {
-            const { token } = cookie.parse(req.headers.cookie || '');
+            const { token } = cookie.parseCookie(req.headers.cookie || '');
             if (!token) return res.status(401).json({ message: 'Authentication required' });
 
             let payload;
@@ -200,7 +200,7 @@ function createAuthRouter({ findLast10GamesForUser, calculateWinRate, notifyLogo
 
     router.post('/logout', async (req, res) => {
         try {
-            const { token } = cookie.parse(req.headers.cookie || '');
+            const { token } = cookie.parseCookie(req.headers.cookie || '');
             if (!token) return res.status(401).json({ message: 'Authentication required' });
 
             let decoded;

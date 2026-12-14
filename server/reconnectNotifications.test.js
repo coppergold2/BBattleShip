@@ -68,7 +68,7 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
     const connectTabs = async (subtest, user, count = 1) => {
         const token = jwt.sign({ userId: user._id, userName: user.userName }, process.env.JWT_SECRET);
         const sockets = Array.from({ length: count }, () => connect(url, {
-            extraHeaders: { Cookie: `token=${token}` },
+            extraHeaders: { Cookie: `theme=dark; token=${token}` },
             forceNew: true,
             reconnection: false
         }));
@@ -122,6 +122,23 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         socket.emit('command', JSON.stringify(fleet));
         await placement;
     };
+
+    await t.test('rejects socket connections without a valid token cookie', async (subtest) => {
+        for (const [cookieHeader, expectedError] of [
+            [undefined, 'Authentication error: No cookies'],
+            ['theme=dark', 'Authentication error: Token cookie missing'],
+            ['theme=dark; token=invalid', 'Authentication error: Invalid token']
+        ]) {
+            const socket = connect(url, {
+                extraHeaders: cookieHeader ? { Cookie: cookieHeader } : {},
+                forceNew: true,
+                reconnection: false
+            });
+            subtest.after(() => socket.disconnect());
+            const [error] = await nextEvent(socket, 'connect_error');
+            assert.equal(error.message, expectedError);
+        }
+    });
 
     await t.test('logout notifies other tabs and updates the online user count', async (subtest) => {
         const user = makeUser();
