@@ -47,6 +47,9 @@ function registerAttackHandler({
                     }
                     break;
                 }
+                default:
+                    console.error(`Invalid board state in room ${gameRoom.roomCode} at position ${pos}.`);
+                    socket.emit("alert", "The attack could not be completed.");
             }
         }
     })

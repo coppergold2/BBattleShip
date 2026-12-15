@@ -20,31 +20,31 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
         }
         if (gameRoom.players[computer].possHitDirections.some(element => element !== -1)) {  // if the next hit positions has already been calculated aka if this is followed by a previous hit
             gameRoom.players[computer].possHitDirections[gameRoom.players[computer].curHitDirection] = -1;
-            if (gameRoom.players[computer].firstTimeHitNewShip == false) {
+            if (gameRoom.players[computer].firstTimeHitNewShip === false) {
                 switch (gameRoom.players[computer].curHitDirection) {
                     case 0:
-                        if (gameRoom.players[computer].possHitDirections[2] != -1) {
+                        if (gameRoom.players[computer].possHitDirections[2] !== -1) {
                             gameRoom.players[computer].curHitDirection = 2;
                         }
                         break;
                     case 1:
-                        if (gameRoom.players[computer].possHitDirections[3] != -1) {
+                        if (gameRoom.players[computer].possHitDirections[3] !== -1) {
                             gameRoom.players[computer].curHitDirection = 3;
                         }
                         break;
                     case 2:
-                        if (gameRoom.players[computer].possHitDirections[0] != -1) {
+                        if (gameRoom.players[computer].possHitDirections[0] !== -1) {
                             gameRoom.players[computer].curHitDirection = 0;
                         }
                         break;
                     case 3:
-                        if (gameRoom.players[computer].possHitDirections[1] != -1) {
+                        if (gameRoom.players[computer].possHitDirections[1] !== -1) {
                             gameRoom.players[computer].curHitDirection = 1;
                         }
                         break;
                 }
             }
-            if (gameRoom.players[computer].possHitDirections[gameRoom.players[computer].curHitDirection] == -1 || gameRoom.players[computer].firstTimeHitNewShip == true) {
+            if (gameRoom.players[computer].possHitDirections[gameRoom.players[computer].curHitDirection] === -1 || gameRoom.players[computer].firstTimeHitNewShip === true) {
                 gameRoom.players[computer].curHitDirection = pickDirection(gameRoom.players[computer].possHitDirections)
             }
         }
@@ -74,7 +74,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
                     }
                     else {
                         gameRoom.players[computer].possHitDirections[0] = -1;
-                        if (gameRoom.players[computer].possHitDirections[2] != -1) {
+                        if (gameRoom.players[computer].possHitDirections[2] !== -1) {
                             gameRoom.players[computer].curHitDirection = 2;
                         }
                     }
@@ -85,7 +85,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
                     }
                     else {
                         gameRoom.players[computer].possHitDirections[1] = -1;
-                        if (gameRoom.players[computer].possHitDirections[3] != -1) {
+                        if (gameRoom.players[computer].possHitDirections[3] !== -1) {
                             gameRoom.players[computer].curHitDirection = 3
                         }
                     }
@@ -96,7 +96,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
                     }
                     else {
                         gameRoom.players[computer].possHitDirections[2] = -1;
-                        if (gameRoom.players[computer].possHitDirections[0] != -1) {
+                        if (gameRoom.players[computer].possHitDirections[0] !== -1) {
                             gameRoom.players[computer].curHitDirection = 0;
                         }
                     }
@@ -107,13 +107,13 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
                     }
                     else {
                         gameRoom.players[computer].possHitDirections[3] = -1;
-                        if (gameRoom.players[computer].possHitDirections[1] != -1) {
+                        if (gameRoom.players[computer].possHitDirections[1] !== -1) {
                             gameRoom.players[computer].curHitDirection = 1;
                         }
                     }
                     break;
             }
-            if (gameRoom.players[computer].possHitDirections[gameRoom.players[computer].curHitDirection] == -1) {
+            if (gameRoom.players[computer].possHitDirections[gameRoom.players[computer].curHitDirection] === -1) {
                 gameRoom.players[computer].curHitDirection = pickDirection(gameRoom.players[computer].possHitDirections)
             }
         }
@@ -132,7 +132,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
         let minSize = 5;
         let maxSize = 2;
         for (const shipName in ships) {
-            if (gameRoom.players[computer].opponentShipRemain[shipName] == 1) {
+            if (gameRoom.players[computer].opponentShipRemain[shipName] === 1) {
                 if (ships[shipName] < minSize) {
                     minSize = ships[shipName]
                 }
@@ -144,7 +144,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
         gameRoom.players[computer].opponentShipRemain['minSizeShip'] = minSize;
         gameRoom.players[computer].opponentShipRemain['maxSizeShip'] = maxSize;
 
-        if (gameRoom.players[computer].hitLocs.length != 0) {
+        if (gameRoom.players[computer].hitLocs.length !== 0) {
             gameRoom.players[computer].possHitDirections = checkAdjacentCells(gameRoom.players[computer].hitLocs[0], gameRoom.players[computer].possHitLocations, gameRoom.players[computer].opponentShipRemain.minSizeShip, true, gameRoom.players[computer].hitLocs);
             gameRoom.players[computer].curHitDirection = pickDirection(gameRoom.players[computer].possHitDirections);
             gameRoom.players[computer].firstTimeHitNewShip = true;
@@ -160,7 +160,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
         let count = 0
         for (let loc of nextHitLocations) {
             while (temp <= minSizeShip) {   // check west
-                if (temp == minSizeShip) {
+                if (temp === minSizeShip) {
                     count++;
                     temp = 1;
                     break;
@@ -176,7 +176,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
                 }
             }
             while (temp <= minSizeShip) { // check east
-                if (temp == minSizeShip) {
+                if (temp === minSizeShip) {
                     count++;
                     temp = 1;
                     break;
@@ -192,7 +192,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
                 }
             }
             while (temp <= minSizeShip) { // check north
-                if (temp == minSizeShip) {
+                if (temp === minSizeShip) {
                     count++;
                     temp = 1;
                     break;
@@ -209,7 +209,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
             }
 
             while (temp <= minSizeShip) { // check south
-                if (temp == minSizeShip) {
+                if (temp === minSizeShip) {
                     count++;
                     temp = 1;
                     break;
@@ -233,26 +233,6 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
         return countDirctionLocation[pickNum];
     }
 
-    function getBiggestKeyWithElements(obj) {
-        // Initialize the biggest key variable to null
-        let biggestKey = null;
-
-        // Iterate through the keys in the object
-        for (let key in obj) {
-            // Convert the key to a number
-            let numKey = Number(key);
-
-            // Check if the array associated with the key has at least one element
-            if (obj[key].length > 0) {
-                // Update the biggest key if it is null or if the current key is larger
-                if (biggestKey === null || numKey > biggestKey) {
-                    biggestKey = numKey;
-                }
-            }
-        }
-        return obj[biggestKey];
-    }
-
     const checkMostValueableHit = (nextHitLocations, possHitLocations, maxSizeShip, totalMisses, minSizeShip) => {
         let mostEliminate = 0;
         let mostELocations = new Set();
@@ -261,13 +241,13 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
             tempPossHitLocations.delete(pos);
             for (let loc of tempPossHitLocations) {
                 const result = checkAdjacentCells(loc, tempPossHitLocations, maxSizeShip, false, []);
-                if (result == false) {
+                if (result === false) {
                     tempPossHitLocations.delete(loc);
                 }
             }
             let diffSize = possHitLocations.size - tempPossHitLocations.size;
             if (diffSize >= mostEliminate) {
-                if (diffSize == mostEliminate) {
+                if (diffSize === mostEliminate) {
                     mostELocations.add(pos)
                 }
                 else {
@@ -277,7 +257,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
             }
             tempPossHitLocations = new Set(possHitLocations)
         }
-        if ((maxSizeShip == 2 && mostEliminate > 2) || minSizeShip > 2 || totalMisses >= 30) {
+        if ((maxSizeShip === 2 && mostEliminate > 2) || minSizeShip > 2 || totalMisses >= 30) {
             return [...mostELocations]
         }
         return nextHitLocations;
@@ -313,7 +293,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
 
     const pickDirection = (possHitDirections) => {
         const numDirRemain = possHitDirections.filter(element => element !== -1).length;
-        return numDirRemain == 1 ? possHitDirections.findIndex(element => element !== -1) : randomIndexNonMinusOne(possHitDirections);
+        return numDirRemain === 1 ? possHitDirections.findIndex(element => element !== -1) : randomIndexNonMinusOne(possHitDirections);
     }
 
     function randomIndexNonMinusOne(arr) {
@@ -338,17 +318,17 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
         }
         for (let loc of gameRoom.players[computer].possHitLocations) {
             const result = checkAdjacentCells(loc, gameRoom.players[computer].possHitLocations, gameRoom.players[computer].opponentShipRemain['minSizeShip'], false, gameRoom.players[computer].hitLocs)
-            if (result == false) {
+            if (result === false) {
                 gameRoom.players[computer].possHitLocations.delete(loc);
             }
         }
-        if (gameRoom.players[computer].maxPossHitLocations == "reset") {
+        if (gameRoom.players[computer].maxPossHitLocations === "reset") {
             gameRoom.players[computer].maxPossHitLocations = new Set(gameRoom.players[computer].possHitLocations);
         }
         else {
             for (let loc of gameRoom.players[computer].maxPossHitLocations) {
                 const result = checkAdjacentCells(loc, gameRoom.players[computer].maxPossHitLocations, gameRoom.players[computer].opponentShipRemain['maxSizeShip'], false, gameRoom.players[computer].hitLocs)
-                if (result == false) {
+                if (result === false) {
                     gameRoom.players[computer].maxPossHitLocations.delete(loc);
                 }
             }
@@ -363,7 +343,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
         }
         if (gameRoom.players[curPlayer] != null && gameRoom.players[opponent] != null) {
             let pos;
-            if (gameRoom.players[opponent].hitLocs.length == 0) {
+            if (gameRoom.players[opponent].hitLocs.length === 0) {
 
                 pos = getRandomIndexWithOneValue(opponent, roomCode)
             }
