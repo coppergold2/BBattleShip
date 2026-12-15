@@ -1,6 +1,6 @@
 {
   "name": "battleship",
-  "version": "0.5.38",
+  "version": "0.5.39",
   "private": true,
   "proxy": "http://localhost:3001",
   "dependencies": {
@@ -24,10 +24,10 @@
     "start": "concurrently \"vite\" \"node server/index.js\"",
     "start:server": "node server/index.js",
     "build": "vite build",
-    "lint": "eslint src --ext .js,.jsx --max-warnings 0 && eslint server --max-warnings 2",
+    "lint": "eslint src --ext .js,.jsx --max-warnings 0 && eslint server --max-warnings 0",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:server": "node --test server/auth.test.js server/mongoose.integration.test.js server/proxy.test.js server/staticAssets.test.js server/reconnectNotifications.test.js server/socket/abandonGame.test.js server/socket/attack.test.js server/services/reconnectExpiry.test.js server/services/reconnectExpiryPolicy.test.js server/services/finishedReconnectPolicy.test.js server/services/roomLifecycle.test.js server/services/gameSession.test.js server/services/gameResult.test.js server/services/gameStats.test.js server/services/battleshipRules.test.js server/services/shipReveal.test.js server/services/chatMessages.test.js server/services/quitOutcome.test.js"
+    "test:server": "node --test server/auth.test.js server/mongoose.integration.test.js server/proxy.test.js server/staticAssets.test.js server/reconnectNotifications.test.js server/socket/abandonGame.test.js server/socket/attack.test.js server/services/computerAI.test.js server/services/reconnectExpiry.test.js server/services/reconnectExpiryPolicy.test.js server/services/finishedReconnectPolicy.test.js server/services/roomLifecycle.test.js server/services/gameSession.test.js server/services/gameResult.test.js server/services/gameStats.test.js server/services/battleshipRules.test.js server/services/shipReveal.test.js server/services/chatMessages.test.js server/services/quitOutcome.test.js"
   },
   "eslintConfig": {
     "extends": [

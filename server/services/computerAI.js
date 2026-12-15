@@ -1,6 +1,11 @@
 const { ships, checkAdjacentCells } = require('./battleshipRules');
 
 function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handleDestroyComm }) {
+    const reportInvalidTarget = (gameRoom, player, roomCode) => {
+        console.error(`Cannot make computer move: invalid targeting state in room ${roomCode}.`);
+        io.to(gameRoom.players[player].socketId).emit("alert", "The AI could not continue. Please start a new game.");
+    };
+
     function getRandomIndexWithOneValue(computer, roomCode) {
         const gameRoom = gameRooms[roomCode]
         if (gameRoom == null) {
@@ -42,6 +47,9 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
                             gameRoom.players[computer].curHitDirection = 1;
                         }
                         break;
+                    default:
+                        reportInvalidTarget(gameRoom, player, roomCode);
+                        return false;
                 }
             }
             if (gameRoom.players[computer].possHitDirections[gameRoom.players[computer].curHitDirection] === -1 || gameRoom.players[computer].firstTimeHitNewShip === true) {
@@ -54,7 +62,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
         }
     }
 
-    const handleAIHit = (computer, loc, roomCode) => {
+    const handleAIHit = (computer, player, loc, roomCode) => {
         const gameRoom = gameRooms[roomCode]
         if (gameRoom == null) {
             return;
@@ -112,6 +120,9 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
                         }
                     }
                     break;
+                default:
+                    reportInvalidTarget(gameRoom, player, roomCode);
+                    return false;
             }
             if (gameRoom.players[computer].possHitDirections[gameRoom.players[computer].curHitDirection] === -1) {
                 gameRoom.players[computer].curHitDirection = pickDirection(gameRoom.players[computer].possHitDirections)
@@ -344,23 +355,41 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
         if (gameRoom.players[curPlayer] != null && gameRoom.players[opponent] != null) {
             let pos;
             if (gameRoom.players[opponent].hitLocs.length === 0) {
-
+                if (gameRoom.players[opponent].maxPossHitLocations.size === 0) {
+                    reportInvalidTarget(gameRoom, curPlayer, roomCode);
+                    return;
+                }
                 pos = getRandomIndexWithOneValue(opponent, roomCode)
             }
-            else if (gameRoom.players[opponent].curHitDirection != null) { // what if hitLocs is not null and curHitDirection is null.   
-                pos = gameRoom.players[opponent].possHitDirections[gameRoom.players[opponent].curHitDirection]
+            else {
+                const direction = gameRoom.players[opponent].curHitDirection;
+                if (!Number.isInteger(direction) || direction < 0 || direction > 3) {
+                    reportInvalidTarget(gameRoom, curPlayer, roomCode);
+                    return;
+                }
+                pos = gameRoom.players[opponent].possHitDirections[direction]
+            }
+            if (!Number.isInteger(pos) || pos < 0 || pos >= 100 ||
+                !gameRoom.players[opponent].possHitLocations.has(pos) ||
+                (gameRoom.players[curPlayer].board[pos] !== 0 && gameRoom.players[curPlayer].board[pos] !== 1)) {
+                reportInvalidTarget(gameRoom, curPlayer, roomCode);
+                return;
             }
             gameRoom.players[opponent].possHitLocations.delete(pos);
             gameRoom.players[opponent].maxPossHitLocations.delete(pos);
 
             if (gameRoom.players[curPlayer].board[pos] === 0) {  // miss
                 handleMissComm(opponent, curPlayer, pos, roomCode);
-                handleAIMiss(opponent, curPlayer, roomCode)
+                if (handleAIMiss(opponent, curPlayer, roomCode) === false) {
+                    return;
+                }
                 io.to(gameRoom.players[curPlayer].socketId).emit("turn")
             }
             else if (gameRoom.players[curPlayer].board[pos] === 1) { // hit
                 handleHitComm(opponent, curPlayer, pos, roomCode);
-                handleAIHit(opponent, pos, roomCode)
+                if (handleAIHit(opponent, curPlayer, pos, roomCode) === false) {
+                    return;
+                }
                 await handleDestroyComm(opponent, curPlayer, pos, roomCode);
                 if (gameRoom.players[opponent].numDestroyShip < 5) {
                     io.to(gameRoom.players[curPlayer].socketId).emit("info", "The AI is thinking ...")

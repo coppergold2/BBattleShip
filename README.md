@@ -74,5 +74,5 @@ Use npm as the package manager; `package-lock.json` is the canonical dependency 
 Run frontend tests with `npm test` and backend service tests with `npm run test:server`.
 Frontend tests use Vitest and React Testing Library (`npm run test:watch` runs them in watch mode); backend tests use Node's built-in `node:test`, including Socket.IO integration tests with mocked database access.
 The database integration tests run against MongoDB when `TEST_MONGODB_URI` is set; each creates and removes a uniquely named test database. Without this variable, these tests are skipped. CI runs them with a MongoDB service.
-Run `npm run lint` to check frontend and backend code. Frontend warnings fail the gate; the backend gate permits the existing 2 warnings without allowing the total to increase. Resolve those warnings incrementally and lower the limit as they are fixed.
+Run `npm run lint` to check frontend and backend code. Both gates fail on warnings.
 Before opening a pull request, run lint, both suites and `npm run build`. The GitHub Actions workflow runs these checks on pushes and pull requests, with CI build warnings treated as failures.
