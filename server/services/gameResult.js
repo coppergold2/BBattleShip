@@ -35,7 +35,7 @@ const handleGameEndDB = async (gameRooms, hitter, receiver, gameEndType, roomCod
                     winner: winnerPlayer,
                     loser: loserPlayer,
                     duration: gameDuration,
-                    isCompleted: gameEndType == "Complete",
+                    isCompleted: gameEndType === "Complete",
                     createdAt: Date.now()
                 });
                 savedGame = await newGame.save();

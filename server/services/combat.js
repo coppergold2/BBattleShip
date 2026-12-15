@@ -30,11 +30,11 @@ function createCombatHandlers({ gameRooms, io, addMessage, handleAIDestroy, noti
         }
         let shipDestoryed = true;
         shipPosition.forEach((index) => {
-            if (gameRoom.players[opponent].board[index] != 2) {
+            if (gameRoom.players[opponent].board[index] !== 2) {
                 shipDestoryed = false;
             }
         })
-        if (shipDestoryed == true) {
+        if (shipDestoryed === true) {
             shipPosition.forEach((index) => {
                 gameRoom.players[opponent].board[index] = 4
             })
@@ -110,14 +110,14 @@ function createCombatHandlers({ gameRooms, io, addMessage, handleAIDestroy, noti
             return;
         }
         const result = checkShip(receiver, pos, roomCode);
-        if (result != "normal") {
+        if (result !== "normal") {
             gameRoom.players[hitter].numDestroyShip++;
             const message = addMessage(gameRoom, destroyMessage(result[0], gameRoom.players[hitter].userName));
             io.to(gameRoom.roomCode).emit("message", message)
             if (gameRoom.players[hitter] instanceof Player) {
                 io.to(gameRoom.players[hitter].socketId).emit("destroy", result);
             }
-            if (gameRoom.players[hitter].numDestroyShip == 5) {
+            if (gameRoom.players[hitter].numDestroyShip === 5) {
                 await handleGameEndDB(gameRooms, hitter, receiver, 'Complete', roomCode)
                 if (gameRoom.players[hitter] instanceof Player) {
                     const games = await findLast10GamesForUser(hitter);
