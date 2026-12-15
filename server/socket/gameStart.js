@@ -19,8 +19,8 @@ function registerGameStartHandlers({
     socket.on("start", () => {
         if (isRoomExpiring() || !isRoomWaiting()) return;
         const gameRoom = getGameRoom();
-        if (gameRoom.isSinglePlayer == true && gameRoom.start == false) {
-            if (gameRoom.players[userId].numPlaceShip == 5) {
+        if (gameRoom.isSinglePlayer === true && gameRoom.start === false) {
+            if (gameRoom.players[userId].numPlaceShip === 5) {
                 const opponent = generateRandomString(10);
                 gameRoom.players[opponent] = new Computer(opponent);
                 gameRoom.players[userId].opponent = opponent;
@@ -36,18 +36,18 @@ function registerGameStartHandlers({
                 socket.emit("not enough ship", "Please place all your ship before starting");
             }
         }
-        else if (gameRoom.isSinglePlayer == false && gameRoom.start == false && gameRoom.status == 'waiting') {
+        else if (gameRoom.isSinglePlayer === false && gameRoom.start === false && gameRoom.status === 'waiting') {
             const opponent = gameRoom.players[userId].opponent;
-            if (gameRoom.players[userId].numPlaceShip != 5) {
+            if (gameRoom.players[userId].numPlaceShip !== 5) {
                 socket.emit("not enough ship", "Please place all your ship before starting")
             }
             else if (opponent == null) {
                 socket.emit("info", "Waiting for a player to join");
             }
-            else if (opponent != null && gameRoom.players[opponent].numPlaceShip != 5) {
+            else if (opponent != null && gameRoom.players[opponent].numPlaceShip !== 5) {
                 socket.emit("info", "Your opponent is not ready yet, please wait");
             }
-            else if (opponent != null && gameRoom.players[opponent].numPlaceShip == 5) {
+            else if (opponent != null && gameRoom.players[opponent].numPlaceShip === 5) {
                 gameRoom.start = true;
                 gameRoom.status = 'in_progress'
                 gameRoom.gameStartTime = new Date();

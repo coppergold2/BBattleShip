@@ -22,8 +22,8 @@ function registerShipPlacementHandlers({ socket, userId, getGameRoom, isRoomExpi
             socket.emit("alert", "Invalid ship name.");
             return;
         }
-        if (gameRoom.players[userId].shipLoc[shipName].length == 0) {
-            if (gameRoom.players[userId].activeShip == shipName) {
+        if (gameRoom.players[userId].shipLoc[shipName].length === 0) {
+            if (gameRoom.players[userId].activeShip === shipName) {
                 gameRoom.players[userId].activeShip = null;
             }
             else {
@@ -38,12 +38,12 @@ function registerShipPlacementHandlers({ socket, userId, getGameRoom, isRoomExpi
     socket.on("shipPlacement", (location) => {
         if (isRoomExpiring() || !isRoomWaiting()) return;
         const gameRoom = getGameRoom();
-        if (gameRoom.players[userId].activeShip == null || gameRoom.players[userId].shipLoc[gameRoom.players[userId].activeShip].length != 0) {
+        if (gameRoom.players[userId].activeShip == null || gameRoom.players[userId].shipLoc[gameRoom.players[userId].activeShip].length !== 0) {
             socket.emit("alert", "This ship is already placed on the board or the ship has not been selected, and your game is potentially modified illegally, consider refreshing the page")
         }
         else {
             const shipSize = ships[gameRoom.players[userId].activeShip];
-            const isLocationOccupied = (loc) => gameRoom.players[userId].board[loc] == 1;
+            const isLocationOccupied = (loc) => gameRoom.players[userId].board[loc] === 1;
             const result = getShipPlacement(
                 location,
                 gameRoom.players[userId].isFlipped,
@@ -70,7 +70,7 @@ function registerShipPlacementHandlers({ socket, userId, getGameRoom, isRoomExpi
             socket.emit("alert", "Invalid ship name.");
             return;
         }
-        if (gameRoom.players[userId].shipLoc[shipName].length == 0) {
+        if (gameRoom.players[userId].shipLoc[shipName].length === 0) {
             socket.emit("alert", "There is an issue with ship replacement, your game is potentially modified illegally, consider refreshing the page")
             socket.emit("selectShip", null);
         }
