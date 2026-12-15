@@ -24,27 +24,10 @@
     "start": "concurrently \"vite\" \"node server/index.js\"",
     "start:server": "node server/index.js",
     "build": "vite build",
-    "lint": "eslint src --ext .js,.jsx --max-warnings 0 && eslint server --max-warnings 0",
+    "lint": "eslint src server --max-warnings 0",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:server": "node --test server/auth.test.js server/mongoose.integration.test.js server/proxy.test.js server/staticAssets.test.js server/reconnectNotifications.test.js server/socket/abandonGame.test.js server/socket/attack.test.js server/services/computerAI.test.js server/services/reconnectExpiry.test.js server/services/reconnectExpiryPolicy.test.js server/services/finishedReconnectPolicy.test.js server/services/roomLifecycle.test.js server/services/gameSession.test.js server/services/gameResult.test.js server/services/gameStats.test.js server/services/battleshipRules.test.js server/services/shipReveal.test.js server/services/chatMessages.test.js server/services/quitOutcome.test.js"
-  },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ],
-    "overrides": [
-      {
-        "files": [
-          "**/*.test.js",
-          "**/*.test.jsx"
-        ],
-        "globals": {
-          "vi": "readonly"
-        }
-      }
-    ]
   },
   "browserslist": {
     "production": [
@@ -59,14 +42,23 @@
     ]
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "~8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.1",
     "@vitejs/plugin-react": "^6.3.1",
+    "@vitest/eslint-plugin": "^1.6.28",
     "concurrently": "^8.2.2",
-    "eslint": "^8.57.1",
-    "eslint-config-react-app": "^7.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-import-x": "^4.20.2",
+    "eslint-plugin-jsx-a11y-x": "^0.2.1",
+    "eslint-plugin-react-dom": "^5.30.9",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-jsx": "^5.30.9",
+    "eslint-plugin-react-x": "^5.30.9",
+    "eslint-plugin-testing-library": "^7.16.3",
+    "globals": "^17.15.0",
     "jsdom": "~27.3.0",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
