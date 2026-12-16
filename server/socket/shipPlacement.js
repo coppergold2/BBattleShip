@@ -90,29 +90,36 @@ function registerShipPlacementHandlers({ socket, userId, getGameRoom, isRoomExpi
     })
 
     socket.on('command', (commandString) => {
-        try {
-            if (isRoomExpiring() || !isRoomWaiting()) return;
-            const gameRoom = getGameRoom();
+        if (isRoomExpiring() || !isRoomWaiting()) return;
+        const gameRoom = getGameRoom();
 
-            const command = JSON.parse(commandString);
-            if (isValidShipPlacement(command)) {
-                gameRoom.players[userId].shipLoc = command;
-                gameRoom.players[userId].board = Array(100).fill(0);
-                for (const ship in command) {
-                    if (command.hasOwnProperty(ship)) {
-                        command[ship].forEach((position) => {
-                            gameRoom.players[userId].board[position] = 1;
-                        });
-                    }
-                }
-                gameRoom.players[userId].numPlaceShip = 5;
-                socket.emit("randomresult", gameRoom.players[userId].shipLoc);
-            } else {
-                socket.emit('alert', 'Invalid command format');
-            }
-        } catch (e) {
+        let command;
+        try {
+            command = JSON.parse(commandString);
+        } catch {
             socket.emit('error', 'Invalid JSON format');
+            return;
         }
+
+        if (!isValidShipPlacement(command)) {
+            socket.emit('alert', 'Invalid command format');
+            return;
+        }
+
+        const placement = {};
+        const board = Array(100).fill(0);
+        for (const ship of Object.keys(command)) {
+            if (Object.hasOwn(ships, ship)) {
+                placement[ship] = [...command[ship]];
+                placement[ship].forEach((position) => { board[position] = 1; });
+            }
+        }
+
+        const player = gameRoom.players[userId];
+        player.shipLoc = placement;
+        player.board = board;
+        player.numPlaceShip = 5;
+        socket.emit("randomresult", player.shipLoc);
     })
 }
 

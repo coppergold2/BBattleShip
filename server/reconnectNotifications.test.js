@@ -325,6 +325,39 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await home;
     });
 
+    await t.test('ignores extra fleet fields and preserves placement after invalid commands', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        await startGame(owner, 'singleplayer');
+
+        for (const extra of [
+            { extra: [99] },
+            { hasOwnProperty: 'not a function' },
+            { extra: [99], hasOwnProperty: 'not a function' }
+        ]) {
+            const placement = nextEvent(owner, 'randomresult');
+            owner.emit('command', JSON.stringify({ ...fleet, ...extra }));
+            assert.deepEqual((await placement)[0], fleet);
+        }
+
+        const invalid = nextEvent(owner, 'alert');
+        owner.emit('command', JSON.stringify({ ...fleet, destroyer: [0, 0] }));
+        assert.equal((await invalid)[0], 'Invalid command format');
+
+        const restored = nextEvent(otherTab, 'restoreWaitingRoom');
+        otherTab.emit('reconnectGame');
+        const [{ player }] = await restored;
+        const expectedBoard = Array(100).fill(0);
+        Object.values(fleet).flat().forEach((position) => { expectedBoard[position] = 1; });
+        assert.deepEqual(player.shipLoc, fleet);
+        assert.deepEqual(player.board, expectedBoard);
+        assert.equal(player.numPlaceShip, 5);
+
+        const home = nextEvent(otherTab, 'home');
+        otherTab.emit('home');
+        await home;
+    });
+
     await t.test('does not change ship placement after a game starts', async (subtest) => {
         const user = makeUser();
         const [owner, otherTab] = await connectTabs(subtest, user, 2);
