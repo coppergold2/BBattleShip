@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 20
     services:
       mongodb:
-        image: mongo:8.0
+        image: public.ecr.aws/docker/library/mongo:8.0
         ports:
           - 27017:27017
         options: >-
