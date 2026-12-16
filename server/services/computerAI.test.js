@@ -17,14 +17,16 @@ function setup(t) {
     const handleHitComm = t.mock.fn();
     const handleDestroyComm = t.mock.fn();
     const log = t.mock.method(console, 'error', () => {});
+    const gameRooms = { ROOM: room };
+    const to = t.mock.fn(() => ({ emit }));
     const { computerMove } = createComputerAI({
-        gameRooms: { ROOM: room },
-        io: { to: () => ({ emit }) },
+        gameRooms,
+        io: { to },
         handleMissComm,
         handleHitComm,
         handleDestroyComm
     });
-    return { player, computer, computerMove, emit, log, handleMissComm, handleHitComm, handleDestroyComm };
+    return { player, computer, computerMove, gameRooms, to, emit, log, handleMissComm, handleHitComm, handleDestroyComm };
 }
 
 test('reports invalid AI directions and targets without making a move', async (t) => {
@@ -88,4 +90,88 @@ test('stops processing if the AI direction becomes invalid during a hit or miss'
     assert.equal(handleMissComm.mock.callCount(), 1);
     assert.equal(handleHitComm.mock.callCount(), 1);
     assert.equal(handleDestroyComm.mock.callCount(), 0);
+});
+
+test('reports an AI move failure to the current player without giving away the turn', async (t) => {
+    const { player, computer, computerMove, gameRooms, to, emit, log, handleDestroyComm } = setup(t);
+    computer.hitLocs = [44];
+    computer.curHitDirection = 0;
+    computer.possHitDirections = [34, -1, 54, -1];
+    player.board[34] = 1;
+    const error = new Error('database unavailable');
+    handleDestroyComm.mock.mockImplementation(async () => {
+        player.socketId = 'new-socket';
+        throw error;
+    });
+
+    await assert.doesNotReject(computerMove('player', 'computer', 'ROOM'));
+
+    assert.deepEqual(log.mock.calls[0].arguments, ['Computer move failed in room ROOM:', error]);
+    assert.deepEqual(to.mock.calls.at(-1).arguments, ['new-socket']);
+    assert.deepEqual(emit.mock.calls.at(-1).arguments, [
+        'alert', 'The AI could not continue. Please start a new game.'
+    ]);
+    assert.equal(gameRooms.ROOM.turn, 'computer');
+});
+
+test('handles failures in a scheduled follow-up AI move', async (t) => {
+    const { player, computer, computerMove, emit, log, handleDestroyComm } = setup(t);
+    const timers = [];
+    t.mock.method(global, 'setTimeout', (callback) => { timers.push(callback); });
+    computer.hitLocs = [44];
+    computer.curHitDirection = 0;
+    computer.possHitDirections = [34, -1, 54, -1];
+    player.board[34] = 1;
+    player.board[24] = 1;
+    const error = new Error('database unavailable');
+    let attempts = 0;
+    handleDestroyComm.mock.mockImplementation(async () => {
+        attempts += 1;
+        if (attempts === 2) throw error;
+    });
+
+    await computerMove('player', 'computer', 'ROOM');
+    assert.equal(timers.length, 1);
+    await assert.doesNotReject(timers[0]());
+
+    assert.deepEqual(log.mock.calls[0].arguments, ['Computer move failed in room ROOM:', error]);
+    assert.deepEqual(emit.mock.calls.at(-1).arguments, [
+        'alert', 'The AI could not continue. Please start a new game.'
+    ]);
+});
+
+test('does not send an AI failure to a replacement room', async (t) => {
+    const { player, computer, computerMove, gameRooms, emit, log, handleDestroyComm } = setup(t);
+    computer.hitLocs = [44];
+    computer.curHitDirection = 0;
+    computer.possHitDirections = [34, -1, 54, -1];
+    player.board[34] = 1;
+    const error = new Error('database unavailable');
+    handleDestroyComm.mock.mockImplementation(async () => {
+        gameRooms.ROOM = { players: { player: { socketId: 'unrelated-socket' } } };
+        throw error;
+    });
+
+    await assert.doesNotReject(computerMove('player', 'computer', 'ROOM'));
+
+    assert.deepEqual(log.mock.calls[0].arguments, ['Computer move failed in room ROOM:', error]);
+    assert.equal(emit.mock.callCount(), 0);
+});
+
+test('does not send an AI failure to a restarted game in the same room', async (t) => {
+    const { player, computer, computerMove, gameRooms, emit, log, handleDestroyComm } = setup(t);
+    computer.hitLocs = [44];
+    computer.curHitDirection = 0;
+    computer.possHitDirections = [34, -1, 54, -1];
+    player.board[34] = 1;
+    const error = new Error('database unavailable');
+    handleDestroyComm.mock.mockImplementation(async () => {
+        gameRooms.ROOM.players.computer = new Computer('computer');
+        throw error;
+    });
+
+    await assert.doesNotReject(computerMove('player', 'computer', 'ROOM'));
+
+    assert.deepEqual(log.mock.calls[0].arguments, ['Computer move failed in room ROOM:', error]);
+    assert.equal(emit.mock.callCount(), 0);
 });

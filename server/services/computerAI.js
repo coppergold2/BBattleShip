@@ -346,7 +346,7 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
         }
     }
 
-    const computerMove = async (curPlayer, opponent, roomCode) => {
+    const performComputerMove = async (curPlayer, opponent, roomCode) => {
         const gameRoom = gameRooms[roomCode]
         if (gameRoom == null || !gameRoom.start || gameRoom.status !== 'in_progress' ||
             gameRoom.turn !== opponent || gameRoom.gameEndPromise) {
@@ -403,6 +403,23 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
             console.error(`Cannot make computer move: missing player in room ${roomCode}.`);
         }
     }
+
+    const computerMove = async (curPlayer, opponent, roomCode) => {
+        const gameRoom = gameRooms[roomCode];
+        const computer = gameRoom && gameRoom.players[opponent];
+        try {
+            await performComputerMove(curPlayer, opponent, roomCode);
+        } catch (error) {
+            console.error(`Computer move failed in room ${roomCode}:`, error);
+            if (gameRoom && gameRooms[roomCode] === gameRoom && gameRoom.start &&
+                gameRoom.status === 'in_progress' && computer &&
+                gameRoom.players[opponent] === computer && gameRoom.players[curPlayer]) {
+                io.to(gameRoom.players[curPlayer].socketId).emit(
+                    "alert", "The AI could not continue. Please start a new game."
+                );
+            }
+        }
+    };
 
     const removeDestroyShipLoc = (computer, destroyShip, roomCode) => {
         const gameRoom = gameRooms[roomCode];
