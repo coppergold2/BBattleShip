@@ -67,6 +67,8 @@ After an unexpected disconnect, an in-progress game can be restored for up to fi
 
 ## Deployment notes
 
+Search metadata, canonical URLs, `public/robots.txt`, and `public/sitemap.xml` point to the public deployment at `https://bbattleship.onrender.com/`. If the primary domain changes, update them together, including the release history canonical URL and social preview image URLs. After deploying, verify the live pages and sitemap, then submit the sitemap in [Google Search Console](https://search.google.com/search-console/) and monitor indexing; discovery and ranking are not guaranteed.
+
 <details>
 <summary>Environment variables, proxy trust, and account data</summary>
 
