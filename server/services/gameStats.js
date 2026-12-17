@@ -1,8 +1,10 @@
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const Game = require('../models/Game');
+const { isGuestId } = require('./guestSessions');
 
 async function findLast10GamesForUser(userId) {
+    if (isGuestId(userId)) return [];
     try {
         // Ensure the userId is a valid ObjectId
         if (!mongoose.Types.ObjectId.isValid(userId)) {
@@ -28,6 +30,7 @@ async function findLast10GamesForUser(userId) {
 }
 
 async function calculateWinRate(userId) {
+    if (isGuestId(userId)) return { wins: 0, losses: 0, winRate: 0 };
     try {
         // Ensure the userId is a valid ObjectId
         if (!mongoose.Types.ObjectId.isValid(userId)) {

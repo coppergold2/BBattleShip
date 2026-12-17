@@ -36,6 +36,7 @@ export const createAuthActions = ({
           ...prevHomeStats,
           id: response.data.id,
           userName: response.data.userName,
+          isGuest: false,
           lastTenGames: response.data.games,
           allGameStats: response.data.allGameStats
         }));
@@ -68,6 +69,7 @@ export const createAuthActions = ({
           ...prev,
           id: response.data.id,
           userName: response.data.userName,
+          isGuest: false,
           lastTenGames: response.data.games,
           allGameStats: response.data.allGameStats,
         }));
@@ -90,5 +92,27 @@ export const createAuthActions = ({
       });
   };
 
-  return { handleLogout, handleLogin, handleRegister };
+  const handleGuest = () => {
+    setIsLoading(true);
+    setAuthError("");
+    api.post('/api/auth/guest')
+      .then(response => {
+        setIsLoggedIn(true);
+        setHomeStats({
+          id: response.data.id,
+          userName: response.data.userName,
+          isGuest: true,
+          lastTenGames: response.data.games,
+          allGameStats: response.data.allGameStats,
+        });
+        document.title = `BattleShip - ${response.data.userName}`;
+        connectSocket();
+      })
+      .catch(error => {
+        setAuthError(error.response?.data?.message || 'Could not start a guest session. Please try again.');
+      })
+      .finally(() => setIsLoading(false));
+  };
+
+  return { handleLogout, handleLogin, handleRegister, handleGuest };
 };

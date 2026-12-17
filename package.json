@@ -28,7 +28,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run lint && npm run test:server && npm test && npm run build",
-    "test:server": "node --test server/auth.test.js server/mongoose.integration.test.js server/proxy.test.js server/staticAssets.test.js server/reconnectNotifications.test.js server/socket/abandonGame.test.js server/socket/attack.test.js server/services/computerAI.test.js server/services/reconnectExpiry.test.js server/services/reconnectExpiryPolicy.test.js server/services/finishedReconnectPolicy.test.js server/services/roomLifecycle.test.js server/services/gameSession.test.js server/services/gameResult.test.js server/services/gameStats.test.js server/services/battleshipRules.test.js server/services/shipReveal.test.js server/services/chatMessages.test.js server/services/quitOutcome.test.js"
+    "test:server": "node --test server/auth.test.js server/mongoose.integration.test.js server/proxy.test.js server/staticAssets.test.js server/reconnectNotifications.test.js server/socket/abandonGame.test.js server/socket/attack.test.js server/services/computerAI.test.js server/services/reconnectExpiry.test.js server/services/reconnectExpiryPolicy.test.js server/services/finishedReconnectPolicy.test.js server/services/roomLifecycle.test.js server/services/gameSession.test.js server/services/gameResult.test.js server/services/guestSessions.test.js server/services/gameStats.test.js server/services/battleshipRules.test.js server/services/shipReveal.test.js server/services/chatMessages.test.js server/services/quitOutcome.test.js"
   },
   "browserslist": {
     "production": [

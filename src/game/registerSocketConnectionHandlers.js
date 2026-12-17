@@ -26,7 +26,11 @@ export const registerSocketConnectionHandlers = (socket, socketRef, {
   });
 
   socket.on("connect_error", (err) => {
-    if (err.message === "Authentication error: No cookies" ||
+    if (err.message === "Guest connection limit reached") {
+      setConnectionStatus('disconnected');
+      setInfo('Guest connection limit reached. Close another tab and refresh to reconnect.');
+      setIsLoading(false);
+    } else if (err.message === "Authentication error: No cookies" ||
       err.message === "Authentication error: Token cookie missing" ||
       err.message === "Authentication error: Invalid token") {
       setConnectionStatus('disconnected');

@@ -5,9 +5,21 @@ const cookie = require('cookie');
 const { rateLimit } = require('express-rate-limit');
 const User = require('../models/User');
 const { EMAIL_COLLATION, MIN_PASSWORD_LENGTH, MAX_PASSWORD_BYTES, isValidNewPassword } = require('../services/authPolicy');
+const { SESSION_DURATION_MS, createGuest, getActiveGuest, revokeGuest } = require('../services/guestSessions');
 
 function createAuthRouter({ findLast10GamesForUser, calculateWinRate, notifyLogout }) {
     const router = express.Router();
+
+    const activeGuestFromRequest = (req) => {
+        const { token } = cookie.parseCookie(req.headers.cookie || '');
+        if (!token) return null;
+        try {
+            const payload = jwt.verify(token, process.env.JWT_SECRET);
+            return payload.type === 'guest' ? getActiveGuest(payload.userId) : null;
+        } catch {
+            return null;
+        }
+    };
 
     const authRateLimit = (limit) => rateLimit({
         windowMs: 15 * 60 * 1000,
@@ -17,8 +29,48 @@ function createAuthRouter({ findLast10GamesForUser, calculateWinRate, notifyLogo
         message: { message: 'Too many authentication attempts. Please try again later.' }
     });
 
+    router.post('/guest', authRateLimit(5), (req, res) => {
+        const { token } = cookie.parseCookie(req.headers.cookie || '');
+        if (token) {
+            try {
+                const payload = jwt.verify(token, process.env.JWT_SECRET);
+                if (payload.type !== 'guest' || getActiveGuest(payload.userId)) {
+                    return res.status(409).json({ message: 'End your current session before playing as a guest.' });
+                }
+            } catch {
+                // An invalid or expired cookie does not represent an active session.
+            }
+        }
+        let guest;
+        try {
+            guest = createGuest();
+            const guestToken = jwt.sign(
+                { userId: guest._id, userName: guest.userName, type: 'guest' },
+                process.env.JWT_SECRET,
+                { expiresIn: SESSION_DURATION_MS / 1000 }
+            );
+            res.cookie('token', guestToken, {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: 'Lax',
+                maxAge: SESSION_DURATION_MS
+            });
+            res.status(201).json({
+                id: guest._id, userName: guest.userName, isGuest: true,
+                games: [], allGameStats: { wins: 0, losses: 0, winRate: 0 }
+            });
+        } catch (error) {
+            if (guest) revokeGuest(guest._id);
+            console.error('Guest session error:', error);
+            res.status(503).json({ message: 'Could not start a guest session. Please try again later.' });
+        }
+    });
+
     router.post('/login', authRateLimit(10), async (req, res) => {
         try {
+            if (activeGuestFromRequest(req)) {
+                return res.status(409).json({ message: 'End your guest session before signing in.' });
+            }
             const { email, password } = req.body || {};
             if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
                 return res.status(400).json({ message: 'Email and password are required' });
@@ -87,6 +139,14 @@ function createAuthRouter({ findLast10GamesForUser, calculateWinRate, notifyLogo
                 return res.status(401).json({ message: 'Invalid or expired session' });
             }
 
+            if (payload.type === 'guest') {
+                const guest = getActiveGuest(payload.userId);
+                if (!guest) return res.status(401).json({ message: 'Invalid or expired session' });
+                return res.json({
+                    id: guest._id, userName: guest.userName, isGuest: true,
+                    games: [], allGameStats: { wins: 0, losses: 0, winRate: 0 }
+                });
+            }
             const curUser = await User.findById(payload.userId);
             if (!curUser) {
                 res.clearCookie('token', {
@@ -130,6 +190,9 @@ function createAuthRouter({ findLast10GamesForUser, calculateWinRate, notifyLogo
 
     router.post('/register', authRateLimit(5), async (req, res) => {
         try {
+            if (activeGuestFromRequest(req)) {
+                return res.status(409).json({ message: 'End your guest session before creating an account.' });
+            }
             const { userName, email, password } = req.body || {};
             if (
                 typeof userName !== 'string' || !userName.trim() ||
@@ -211,6 +274,17 @@ function createAuthRouter({ findLast10GamesForUser, calculateWinRate, notifyLogo
             }
             const userId = decoded.userId;
 
+            if (decoded.type === 'guest') {
+                if (!getActiveGuest(userId)) return res.status(401).json({ message: 'Invalid or expired session' });
+                revokeGuest(userId);
+                notifyLogout(userId, req.body && req.body.socketId);
+                res.clearCookie('token', {
+                    httpOnly: true,
+                    secure: process.env.NODE_ENV === 'production',
+                    sameSite: 'Lax'
+                });
+                return res.json({ message: 'Guest session ended' });
+            }
             const user = await User.findById(userId);
             if (!user) {
                 return res.status(404).json({ message: 'User not found' });

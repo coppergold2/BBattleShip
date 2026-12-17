@@ -1,4 +1,4 @@
-const User = require('../models/User');
+const { findPlayer, setPlayerRoom, isGuestId, getActiveGuest, allowGuestAction } = require('../services/guestSessions');
 const { createGameSession, Player } = require('../services/gameSession');
 
 // Search for a room waiting for a second player
@@ -22,6 +22,10 @@ function registerGameRequestHandlers({
             socket.emit("startGameError", "Please choose a valid game mode.");
             return;
         }
+        if (isGuestId(userId) && !allowGuestAction(userId, 'start', 10, 60000)) {
+            socket.emit("startGameError", "Too many game requests. Please try again later.");
+            return;
+        }
         if (gameStartOperations.has(userId)) {
             socket.emit("startGameError", "A game request is already being processed. Please wait.");
             return;
@@ -29,7 +33,7 @@ function registerGameRequestHandlers({
 
         gameStartOperations.add(userId);
         try {
-            const user = await User.findById(userId);
+            const user = await findPlayer(userId);
             if (!user) {
                 socket.emit("logout");
                 return;
@@ -63,10 +67,12 @@ function registerGameRequestHandlers({
                 socket.emit("startGameError", "Your previous game has already changed. Please try again.");
                 return;
             } else if (user.currGameRoom) {
-                user.currGameRoom = null;
-                await user.save();
+                await setPlayerRoom(user, null);
             }
 
+            if (isGuestId(userId) && (!getActiveGuest(userId) || !socket.connected)) {
+                return;
+            }
             if (mode === 'singleplayer') {
                 const { roomCode } = createGameSession(gameRooms, {
                     isSinglePlayer: true,
@@ -74,11 +80,10 @@ function registerGameRequestHandlers({
                     socketId: socket.id,
                     userName: user.userName
                 });
-                user.currGameRoom = roomCode;
                 setGameRoom(gameRooms[roomCode]);
                 socket.data.roomCode = roomCode;
                 socket.join(roomCode);
-                await user.save();
+                await setPlayerRoom(user, roomCode);
                 notifyOtherSocketsGameClaimed(roomCode);
                 socket.emit("singleplayer");
                 return;
@@ -106,8 +111,7 @@ function registerGameRequestHandlers({
                     }
                 }
             }
-            user.currGameRoom = roomCode;
-            await user.save();
+            await setPlayerRoom(user, roomCode);
             socket.data.roomCode = roomCode;
             socket.join(roomCode);
             notifyOtherSocketsGameClaimed(roomCode);

@@ -1,4 +1,4 @@
-const User = require('../models/User');
+const { findPlayer } = require('../services/guestSessions');
 const { isFinishedPlayerReconnectable } = require('../services/finishedReconnectPolicy');
 const { ships } = require('../services/battleshipRules');
 const { getUnhitShipLocations } = require('../services/shipReveal');
@@ -9,7 +9,7 @@ function createRestoreCurrentRoom({
     rescheduleRoomReconnectExpiry, notifyOtherSocketsGameClaimed, addMessage
 }) {
     return async ({ claim = true, allowTakeover = false } = {}) => {
-        const user = await User.findById(userId);
+        const user = await findPlayer(userId);
         if (!user) {
             return { restored: false };
         }
@@ -122,8 +122,8 @@ function createRestoreCurrentRoom({
             }
         }
         if (isFinished) {
-            const won = currentRoom.savedGame.winner.user &&
-                currentRoom.savedGame.winner.user.toString() === userId.toString();
+            const winnerId = currentRoom.resultWinnerId || currentRoom.savedGame.winner.user;
+            const won = winnerId && winnerId.toString() === userId.toString();
             socket.emit("restoreFinishedGame", {
                 player,
                 isSinglePlayer: currentRoom.isSinglePlayer,

@@ -15,6 +15,7 @@ const createConnectionHandler = require('./socket/connection');
 const { timestampMessage } = require('./services/chatMessages');
 const { EMAIL_COLLATION } = require('./services/authPolicy');
 const { findLast10GamesForUser, calculateWinRate } = require('./services/gameStats');
+const { isGuestId, getActiveGuest, pruneGuests } = require('./services/guestSessions');
 const createAuthRouter = require('./routes/auth');
 const {
     ships,
@@ -122,6 +123,9 @@ const backgroundIntervals = [];
 const addMessage = (gameRoom, message) => {
     const timestampedMessage = timestampMessage(message);
     gameRoom.messages.push(timestampedMessage);
+    if (Object.keys(gameRoom.players).some(isGuestId) && gameRoom.messages.length > 500) {
+        gameRoom.messages.splice(0, gameRoom.messages.length - 500);
+    }
     return timestampedMessage;
 };
 
@@ -201,6 +205,10 @@ app.use('/api/auth', createAuthRouter({
                 if (socketId !== currentSocketId) {
                     io.to(socketId).emit("logout");
                 }
+                if (isGuestId(userId)) {
+                    const guestSocket = io.sockets.sockets.get(socketId);
+                    if (guestSocket) guestSocket.disconnect(true);
+                }
             }
         }
 
@@ -225,6 +233,17 @@ io.use((socket, next) => {
 
     try {
         const payload = jwt.verify(token, process.env.JWT_SECRET);
+        if (payload.type === 'guest' || isGuestId(payload.userId)) {
+            const guest = payload.type === 'guest' && getActiveGuest(payload.userId);
+            if (!guest) return next(new Error("Authentication error: Invalid token"));
+            const socketCount = [...io.sockets.sockets.values()].filter((candidate) =>
+                candidate.userId === guest._id).length;
+            if (socketCount >= 4) return next(new Error("Guest connection limit reached"));
+            socket.guestExpiresAt = guest.expiresAt;
+            socket.userId = guest._id;
+            socket.userName = guest.userName;
+            return next();
+        }
         socket.userId = payload.userId;
         socket.userName = payload.userName;
         next();
@@ -257,6 +276,7 @@ io.on('connection', createConnectionHandler({
 }));
 
 function startBackgroundTasks() {
+    backgroundIntervals.push(setInterval(pruneGuests, 60000));
     backgroundIntervals.push(setInterval(async () => {
         const timeout = 600 * 1000;
         const inactiveSince = new Date(Date.now() - timeout);

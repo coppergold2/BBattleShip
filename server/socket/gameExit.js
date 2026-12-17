@@ -1,4 +1,4 @@
-const User = require('../models/User');
+const { findPlayer, setPlayerRoom } = require('../services/guestSessions');
 const handleGameEndDB = require('../services/gameResult');
 const { getQuitOutcome } = require('../services/quitOutcome');
 const { getUnhitShipLocations } = require('../services/shipReveal');
@@ -125,9 +125,8 @@ function registerGameExitHandlers({
             games = await findLast10GamesForUser(userId);
             allGameStats = await calculateWinRate(userId);
             socket.emit("home", games, allGameStats);
-            const user = await User.findById(userId)
-            user.currGameRoom = null;
-            await user.save();
+            const user = await findPlayer(userId);
+            await setPlayerRoom(user, null);
             setGameRoom(null);
         } catch (err) {
             console.error(`error handling game end DB: ${err}`);

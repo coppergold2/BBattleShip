@@ -1,4 +1,4 @@
-const User = require('../models/User');
+const { clearPlayerRoom } = require('./guestSessions');
 const { Player } = require('./gameSession');
 const {
     isFinishedPlayerReconnectable,
@@ -104,10 +104,7 @@ function createRoomLifecycle({ gameRooms, reconnectExpiryTimers, io, reconnectGr
             for (const [userId, player] of expiredPlayers) {
                 player.reconnectExpired = true;
                 try {
-                    await User.updateOne(
-                        { _id: userId, currGameRoom: gameRoom.roomCode },
-                        { $set: { currGameRoom: null } }
-                    );
+                    await clearPlayerRoom(userId, gameRoom.roomCode);
                 } catch (error) {
                     console.error(`Error clearing expired finished-game session for ${userId}:`, error);
                 }
@@ -126,10 +123,7 @@ function createRoomLifecycle({ gameRooms, reconnectExpiryTimers, io, reconnectGr
                 for (const [userId] of Object.entries(gameRoom.players)) {
                     if (gameRoom.players[userId] instanceof Player) {
                         try {
-                            await User.updateOne(
-                                { _id: userId, currGameRoom: gameRoom.roomCode },
-                                { $set: { currGameRoom: null } }
-                            );
+                            await clearPlayerRoom(userId, gameRoom.roomCode);
                         } catch (error) {
                             console.error(`Error clearing finished-game session for ${userId}:`, error);
                         }
@@ -164,10 +158,7 @@ function createRoomLifecycle({ gameRooms, reconnectExpiryTimers, io, reconnectGr
         for (const [userId, player] of Object.entries(gameRoom.players)) {
             if (player instanceof Player) {
                 try {
-                    await User.updateOne(
-                        { _id: userId, currGameRoom: gameRoom.roomCode },
-                        { $set: { currGameRoom: null } }
-                    );
+                    await clearPlayerRoom(userId, gameRoom.roomCode);
                 } catch (error) {
                     console.error(`Error clearing unused finished-game session for ${userId}:`, error);
                 }

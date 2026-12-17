@@ -77,4 +77,23 @@ test('accounts and multiplayer history work with MongoDB', {
         assert.equal(result.games[0].winner.user.userName, 'Winner');
         assert.equal(result.games[0].loser.user.userName, 'Loser');
     }
+
+    const guestId = 'guest:integration';
+    const guestRoom = {
+        GUEST: {
+            gameStartTime: new Date(),
+            players: {
+                [winner.id]: new Player(winner.id, winner.userName, 'winner-socket'),
+                [guestId]: new Player(guestId, 'Guest', 'guest-socket')
+            }
+        }
+    };
+    await handleGameEndDB(guestRoom, guestId, winner.id, 'Complete', 'GUEST');
+    const response = await post('login', { email: 'winner@example.test', password });
+    const result = await response.json();
+    assert.deepEqual(result.allGameStats, { wins: 1, losses: 1, winRate: 50 });
+    const guestGame = result.games.find((game) => game.winner.isGuest);
+    assert.equal(guestGame.winner.user, null);
+    assert.equal(guestGame.winner.isComputer, false);
+    assert.equal(guestGame.loser.user.userName, 'Winner');
 });

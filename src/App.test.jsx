@@ -79,6 +79,30 @@ test('reports unexpected session restoration errors', async () => {
   expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
 });
 
+test('starts a guest session and preserves its identity during socket restoration', async () => {
+  const guest = {
+    id: 'guest:123', userName: 'Guest-123', isGuest: true,
+    games: [], allGameStats: { wins: 0, losses: 0, winRate: 0 },
+  };
+  api.post.mockResolvedValue({ data: guest });
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Play as guest' }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/auth/guest'));
+  expect(await screen.findByText(/Guest session: history is not saved/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'End guest session' })).toBeInTheDocument();
+  const socket = createSocket.mock.results[0].value;
+  const restore = socket.on.mock.calls.find(([event]) => event === 'restoreLogin')[1];
+  act(() => restore(guest.id, guest.userName, guest.games, guest.allGameStats, 'Select Your Mode'));
+  expect(screen.getByText(/Guest session: history is not saved/)).toBeInTheDocument();
+});
+
+test('reports guest session creation failures on the login screen', async () => {
+  api.post.mockRejectedValue({ response: { data: { message: 'Too many requests' } } });
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Play as guest' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests');
+});
+
 test('keyboard placement previews and blocks invalid positions before sending a valid placement', async () => {
   const user = userEvent.setup();
   const socketInstance = {

@@ -94,6 +94,7 @@ function registerGameStartHandlers({
         gameRoom.gameStartTime = null;
         gameRoom.gameEndPromise = null;
         gameRoom.savedGame = null;
+        gameRoom.resultWinnerId = null;
 
         notifyOtherSocketsGameClaimed(gameRoom.roomCode);
         socket.emit("restartGame");
