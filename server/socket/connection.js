@@ -105,7 +105,11 @@ function createConnectionHandler({
 
         socket.on('heartbeat', async () => {
             if (userId) {
-                await User.updateOne({ _id: userId }, { $set: { lastSeen: new Date() } });
+                try {
+                    await User.updateOne({ _id: userId }, { $set: { lastSeen: new Date() } });
+                } catch (error) {
+                    console.error(`Error updating heartbeat for user ${userId}:`, error);
+                }
             }
         });
         registerReconnectHandlers({
