@@ -206,6 +206,29 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await home;
     });
 
+    await t.test('logs failed heartbeats and continues processing later requests', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        const failure = new Error('test heartbeat failure');
+        const log = subtest.mock.method(console, 'error', () => {});
+        const callsBefore = User.updateOne.mock.callCount();
+        User.updateOne.mock.mockImplementationOnce(async () => { throw failure; });
+
+        socket.emit('heartbeat');
+        await startGame(socket, 'singleplayer');
+
+        assert.equal(log.mock.callCount(), 1);
+        assert.equal(log.mock.calls[0].arguments[1], failure);
+        socket.emit('heartbeat');
+        const home = nextEvent(socket, 'home');
+        socket.emit('home');
+        await home;
+        const heartbeatCalls = User.updateOne.mock.calls.slice(callsBefore);
+        assert.equal(heartbeatCalls.length, 2);
+        assert.deepEqual(heartbeatCalls[1].arguments[0], { _id: user._id });
+        assert.ok(heartbeatCalls[1].arguments[1].$set.lastSeen instanceof Date);
+    });
+
     await t.test('restores login without a game and rejects a reconnect request', async (subtest) => {
         const user = makeUser();
         const [socket] = await connectTabs(subtest, user);
