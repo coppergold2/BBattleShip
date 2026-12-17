@@ -57,6 +57,15 @@ function createConnectionHandler({
             }
         };
 
+        const reportLoginRestoreError = (error) => {
+            console.error(`Error restoring login for user ${userId}:`, error);
+            socket.emit("restoreLoginError", "Could not restore your account status. Please refresh and try again.");
+        };
+        const reportReconnectError = (error) => {
+            console.error(`Error reconnecting game for user ${userId}:`, error);
+            socket.emit("reconnectError", "Could not reconnect to your game. Please try again.");
+        };
+
         let scheduleReconnectExpiry;
         const rescheduleRoomReconnectExpiry = (currentRoom) => {
             if (!currentRoom || !scheduleReconnectExpiry) {
@@ -86,12 +95,16 @@ function createConnectionHandler({
         });
 
         if (socket.recovered) {
-            const restoreResult = await restoreCurrentRoom();
-            if (!restoreResult.restored) {
-                if (socket.data.roomCode) {
-                    socket.leave(socket.data.roomCode);
+            try {
+                const restoreResult = await restoreCurrentRoom();
+                if (!restoreResult.restored) {
+                    if (socket.data.roomCode) {
+                        socket.leave(socket.data.roomCode);
+                    }
+                    await emitLoginRestore("Reconnected");
                 }
-                await emitLoginRestore("Reconnected");
+            } catch (error) {
+                reportLoginRestoreError(error);
             }
         }
 
@@ -119,6 +132,8 @@ function createConnectionHandler({
             gameRooms,
             restoreCurrentRoom,
             emitLoginRestore,
+            reportLoginRestoreError,
+            reportReconnectError,
             reconnectGracePeriodMs
         });
         const abandonExistingGame = createAbandonExistingGame({

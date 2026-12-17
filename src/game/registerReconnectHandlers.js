@@ -43,6 +43,12 @@ export const registerReconnectHandlers = (socket, {
     setInfo(msg);
   });
 
+  socket.on("reconnectError", (message) => {
+    setConnectionStatus('connected');
+    setReconnectAvailable(true);
+    setInfo(message);
+  });
+
   socket.on("reconnectDismissed", ({ roomCode } = {}) => {
     if (roomCode && reconnectRoomCode.current !== roomCode) {
       return;
