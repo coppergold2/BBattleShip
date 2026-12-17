@@ -1,25 +1,82 @@
-Built with React, Vite, Node.js, Express, Socket.IO and MongoDB.
-MongoDB 4.4 or newer is required by the database driver; use a MongoDB release that is still supported.
-1. Run `npm install` to install required packages.
-2. Start MongoDB.
-3. Run `npm start` to start the Vite frontend on port 3000 and the backend together.
+# BBattleShip
 
-To run only the backend (for example, when the frontend is hosted separately), use `npm run start:server`. The backend serves the production frontend from the root `build/` directory when that directory is present.
-To test the built frontend locally at `http://localhost:3001`, add `CLIENT_ORIGINS=http://localhost:3001` to your local `.env` file and restart the backend. If `CLIENT_ORIGINS` is already set, append the origin to its comma-separated list instead. This setting is for local testing; configure deployed origins separately.
-4.  Aimed to store and manage all the game state in the server side and the AI should be good, if not AGI
+Play Battleship against the computer or challenge another player in real time. BBattleShip is a browser game built with React, Vite, Node.js, Express, Socket.IO, and MongoDB.
 
-Create a `.env` file with the following local-development values. Keep secrets server-side and configure origins/URLs for deployment:
-MONGO_URI=mongodb://localhost:27017/battleship
+[Play BBattleShip](https://bbattleship.onrender.com/) | [Release history](https://bbattleship.onrender.com/release-notes.html)
 
-JWT_SECRET=generate your own JWT secret key
+[![Tests](https://github.com/coppergold2/BBattleShip/actions/workflows/test.yml/badge.svg)](https://github.com/coppergold2/BBattleShip/actions/workflows/test.yml)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-CLIENT_ORIGIN=http://localhost:3000
+## Features
 
-VITE_API_URL=http://localhost:3001
+- Single-player games against the computer and real-time two-player games
+- Ship placement, in-game chat, match history, and statistics
+- Keyboard-accessible board navigation and ship placement
+- Reconnect to an interrupted game for up to five minutes
 
-For local development, Vite proxies API and Socket.IO requests to `http://localhost:3001`; the `VITE_API_URL` value can therefore be omitted. For a separately hosted frontend, set `VITE_API_URL` and optionally `VITE_SOCKET_URL` to the backend's public origin and configure `CLIENT_ORIGIN` (or comma-separated `CLIENT_ORIGINS`) on the backend to the frontend origin(s). Existing `REACT_APP_API_URL` and `REACT_APP_SOCKET_URL` settings remain supported as fallbacks. These frontend variables are public build-time URLs and must not contain secrets.
+## Run locally
 
-Login and registration compare email addresses case-insensitively. On startup the server creates a unique case-insensitive email index; if existing accounts differ only by email case, startup fails instead of selecting an arbitrary account. Before deployment, back up the database and identify conflicts in `mongosh` with:
+### Requirements
+
+- Node.js 22.12 or later in the supported 22, 24, or 26+ release lines (Node.js 24 or 26 is recommended for development)
+- A running MongoDB instance with a currently supported server release
+
+### Setup
+
+1. Install dependencies:
+
+   ```sh
+   npm ci
+   ```
+
+2. Create a `.env` file in the project root:
+
+   ```dotenv
+   MONGO_URI=mongodb://localhost:27017/battleship
+   JWT_SECRET=replace-with-a-long-random-secret
+   CLIENT_ORIGIN=http://localhost:3000
+   ```
+
+   Keep the JWT secret private and never commit `.env`.
+
+3. Start MongoDB, then start the app:
+
+   ```sh
+   npm start
+   ```
+
+   The frontend runs at [http://localhost:3000](http://localhost:3000); the backend runs at `http://localhost:3001`.
+
+For a separately hosted frontend, start only the backend with `npm run start:server` and configure the frontend and backend origins as described in [Deployment notes](#deployment-notes). When a production `build/` directory exists, the backend serves it.
+
+## Checks
+
+Run all local quality checks with:
+
+```sh
+npm run check
+```
+
+This runs linting, backend tests, frontend tests, and a production build. MongoDB integration tests run when `TEST_MONGODB_URI` is set; without it, those tests are skipped. GitHub Actions runs the checks on Node.js 22, 24, and 26 with MongoDB integration tests enabled.
+
+## Gameplay and reconnecting
+
+On a board, use the arrow keys to move between cells, Home or End to move to a row's start or end, and Enter or Space to select a cell. Use the Flip button to change ship orientation.
+
+After an unexpected disconnect, an in-progress game can be restored for up to five minutes. A completed game can also be reopened during that period to review its result. Game state is held in server memory, so a server restart ends active sessions. Each account can play only one game at a time.
+
+## Deployment notes
+
+<details>
+<summary>Environment variables, proxy trust, and account data</summary>
+
+The backend requires `MONGO_URI` and `JWT_SECRET`. Set `CLIENT_ORIGIN` to allow a separately hosted frontend, or use the comma-separated `CLIENT_ORIGINS` setting for multiple origins. Set `VITE_API_URL` to the backend's public origin for a separately hosted frontend, and optionally set `VITE_SOCKET_URL`; these are public build-time URLs and must not contain secrets. Existing `REACT_APP_API_URL` and `REACT_APP_SOCKET_URL` values are supported as fallbacks. For local development, the Vite proxy handles API and Socket.IO requests, so `VITE_API_URL` is not needed.
+
+New passwords must be non-blank, at least 15 Unicode characters, and no more than 72 UTF-8 bytes. Login and registration attempts are limited per client IP address (IPv4) or IPv6 `/56` subnet to 10 and 5 attempts, respectively, per 15 minutes. These limits are held in process memory and reset on restart; multi-instance deployments need a shared rate-limit store and an edge-level limit.
+
+Leave `TRUST_PROXY` unset unless the deployment's proxy topology is understood. It accepts a hop count or trusted proxy addresses/subnets, not `true`. A hop count is safe only when every request follows the expected number of trusted proxies and they set `X-Forwarded-For` correctly. See [Express's trust proxy guide](https://expressjs.com/en/guide/behind-proxies/) before configuring it.
+
+Login and registration compare email addresses case-insensitively. On startup, the server creates a unique case-insensitive email index; existing accounts that differ only by email case must be resolved before deploying this change. Back up the database, identify conflicts in `mongosh`, and resolve them manually while preserving account history. Do not merge accounts automatically:
 
 ```js
 db.users.aggregate([
@@ -28,51 +85,13 @@ db.users.aggregate([
 ], { collation: { locale: "en", strength: 2 } })
 ```
 
-Resolve each conflict manually, preserving the correct account and associated game history, before starting the updated server. Do not automatically merge accounts.
-
-New passwords must be non-blank, at least 15 Unicode characters and no more than 72 UTF-8 bytes (bcrypt's input limit); existing passwords remain valid. Login and registration are limited per client IPv4 address or IPv6 /56 subnet to 10 and 5 attempts respectively per 15 minutes. Limits are held in process memory and reset on restart; multi-instance deployments need a shared rate-limit store and an edge-level limit.
-
-### Reverse proxy configuration
-
-Without `TRUST_PROXY`, the app uses the connecting address, so clients behind a reverse proxy may share a rate limit. `TRUST_PROXY` accepts either an integer hop count (for example `1`, or `0` to disable proxy trust) or trusted proxy IP addresses/subnets in [Express's trust-proxy format](https://expressjs.com/en/guide/behind-proxies/), such as `loopback`. It does not accept `true`.
-
-On Render, a hop count of `1` may be appropriate if all requests reach the service through exactly one trusted proxy that supplies the correct client address in `X-Forwarded-For`. Verify this for your deployment before using it: requests that reach the app by a shorter path, including private-network connections from other services, must not allow an untrusted client to supply a spoofed forwarded address. Extra proxies or different paths can also cause the wrong address to be selected. If these conditions cannot be guaranteed, use verified trusted proxy addresses/subnets instead, or leave proxy trust disabled until the infrastructure is secured.
-
-To configure a verified setting on Render, open the backend web service's **Environment** page, add `TRUST_PROXY`, and choose **Save and deploy**. Test in staging: confirm that separate networks have separate login limits, and that adding or changing a client-supplied `X-Forwarded-For` value does not bypass a limit. Testing alone does not establish that all network paths are safe. Deploying restarts the server and interrupts games held in memory.
-
-Chat messages are limited to 1,000 UTF-16 code units. System notifications are explicitly tagged by the server, independently of player usernames.
-
-Linux user run this to start mongoDB
-sudo service mongod start
-
-Example command format for placing saving ship position: {"destroyer":[7,8],"submarine":[30,40,50],"cruiser":[69,79,89],"battleship":[1,2,3,4],"carrier":[90,91,92,93,94]}
-
-The game is hosted on https://bbattleship.onrender.com/
-
-Multiple tabs can be logged in using the same account, but only one game can be played at a time per account. It is not possible to play two games simultaneously using the same account.
-
-The website is primarily designed for desktop screens but is also optimized for mobile and smaller screens. After an unexpected disconnect, a waiting room or in-progress game can be restored for up to five minutes. A completed game can also be reopened during that same window to review its final board and result; reconnecting does not change the saved outcome. Intentionally returning Home or quitting does not make that player's game reconnectable. Socket.IO can automatically recover the same connection. If another tab still owns the game, a new tab can explicitly take it over; the previous socket is disconnected and the new tab becomes the sole owner. Otherwise, the app offers a reconnect button when the server confirms the game is available. If a disconnected player does not return within five minutes during an in-progress match, the server ends the match as a forfeit (or expires that player's unstarted waiting-room session); a completed match is never forfeited again. The reconnect option is cleared when it expires. Other signed-in tabs are notified when ownership changes; starting a new game in one tab updates the reconnect banner in the other tabs to point to the new game. The reconnect banner can be minimized and restored. Starting a different game while a previous session exists requires confirmation; abandoning an in-progress match can record a forfeit or loss. Game state is held in server memory, so a game cannot be restored after the server process restarts.
-
-For keyboard play, use Tab to reach a ship option or board. On a board, use the arrow keys to move between cells, Home or End to move to the start or end of a row, and Enter or Space to select a cell. Use the Flip button to change ship orientation.
-
-For local reconnect testing in development, use `window.__battleShipReconnectTest.disconnect()` in the browser console to pause retries and disconnect, then use `window.__battleShipReconnectTest.reconnect()` to reconnect. These controls are not available in production.
+</details>
 
 ## Project layout
 
-- `src/` contains the React entry point, app-level styles, tests, and API/socket clients.
-- `src/components/` contains reusable game and account UI components.
-- `src/game/` contains frontend game-state helpers and socket handlers, including account-session, connection lifecycle, board restoration, ship placement, game lifecycle and exit, confirmations, and notifications.
-- `src/services/` contains the API and socket clients and authentication actions.
-- `server/index.js` is the Express and Socket.IO backend entry point.
-- `server/socket/` contains the Socket.IO connection coordinator and event handlers.
-- `server/routes/` contains HTTP routes; `server/models/` contains the Mongoose models; `server/services/` contains game-session, room-lifecycle, AI, combat, result persistence, statistics, and other backend helpers.
-- `public/` contains static frontend files; `docs/` contains project notes and reference screenshots.
+- `src/` - React app, UI components, frontend services, and tests
+- `server/` - Express and Socket.IO backend, models, and game services
+- `public/` - static frontend assets and release notes
+- `docs/` - project notes and reference screenshots
 
-The app version shown in the footer comes from the root `package.json` and links to the release history. Use semantic versioning for releases and update the version with `npm version patch`, `npm version minor`, or `npm version major`; npm keeps `package-lock.json` in sync. Add player-facing notes for each release to the top of `public/release-notes.html` without removing previous entries. The published history starts with version 0.4.0.
-
-Use npm as the package manager; `package-lock.json` is the canonical dependency lockfile. The application requires Node.js 22.12 or later within the supported 22, 24, and 26+ release lines. For development, including installing dev dependencies and running lint, tests, or builds, use Node.js 24 or 26. Node.js 22.12 emits an experimental warning when loading the cookie package; use a current supported Node.js patch release. With npm 10 on Node.js 22.12, `npm ci --omit=dev` may warn about the newer Node requirements of omitted development dependencies; enabling npm's `engine-strict` can make this install fail. CI runs all checks on Node.js 22, 24, and 26, and runs backend tests with production dependencies on Node.js 22.12.
-Run frontend tests with `npm test` and backend service tests with `npm run test:server`.
-Frontend tests use Vitest and React Testing Library (`npm run test:watch` runs them in watch mode); backend tests use Node's built-in `node:test`, including Socket.IO integration tests with mocked database access.
-The database integration tests run against MongoDB when `TEST_MONGODB_URI` is set; each creates and removes a uniquely named test database. Without this variable, these tests are skipped. CI runs them with a MongoDB service.
-Run `npm run lint` to check frontend and backend code. Both gates fail on warnings.
-Before opening a pull request, run lint, both suites and `npm run build`. The GitHub Actions workflow runs these checks on pushes and pull requests, with CI build warnings treated as failures.
+The version displayed in the app comes from the root `package.json`. Use `npm version patch`, `npm version minor`, or `npm version major` for releases; add player-facing notes to the top of [`public/release-notes.html`](public/release-notes.html) without removing earlier entries.
