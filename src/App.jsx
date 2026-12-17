@@ -564,15 +564,13 @@ const App = () => {
       />
       <div className="top-most-container">
         <h1 className={`title${!isLoggedIn ? '-login' : ''}`} >
-          {`BattleShip ${singlePlayer
-            ? "Single Player vs Computer"
+          {!isLoggedIn
+            ? "Play Battleship Online"
+            : `BattleShip ${singlePlayer
+              ? "Single Player vs Computer"
             : multiPlayer
               ? "Two Player Mode"
-              : isLoggedIn
-                ? ""
-                : register
-                  ? "Register"
-                  : "Login"
+              : ""
             }`}
         </h1>
         {(singlePlayer || multiPlayer) ?

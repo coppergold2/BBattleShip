@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'fs';
+import path from 'path';
 import Login from './Login';
 
 const baseProps = {
@@ -14,6 +16,22 @@ const baseProps = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+test('shows the same game introduction as the initial HTML', () => {
+  const html = readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  // Compare the unrendered HTML with the visible React content.
+  // eslint-disable-next-line testing-library/no-node-access
+  const introduction = page.querySelectorAll('#root main > p:not(:has(a))');
+
+  render(<Login {...baseProps} />);
+
+  expect(introduction).toHaveLength(2);
+  for (const paragraph of introduction) {
+    expect(screen.getByText(paragraph.textContent)).toBeVisible();
+  }
+  expect(screen.getByRole('heading', { name: 'How to play' })).toBeVisible();
 });
 
 test('submits trimmed login email and the entered password', () => {

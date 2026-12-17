@@ -56,6 +56,7 @@ test('checks the API session and shows the login form when signed out', async ()
   render(<App />);
 
   expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1, name: 'Play Battleship Online' })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
   expect(errorSpy).not.toHaveBeenCalled();
   expect(screen.getByText(`Version ${packageJson.version}`)).toBeInTheDocument();
