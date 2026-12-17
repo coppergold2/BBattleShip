@@ -243,6 +243,41 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         assert.equal((await unavailable)[0], 'This game is no longer available to reconnect.');
     });
 
+    await t.test('reports login restore database failures and allows retry', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        const failure = new Error('test login restore failure');
+        const log = subtest.mock.method(console, 'error', () => {});
+        User.findById.mock.mockImplementationOnce(async () => { throw failure; });
+
+        const failed = nextEvent(socket, 'restoreLoginError');
+        socket.emit('restoreLogin');
+        assert.match((await failed)[0], /Could not restore your account status/);
+        assert.equal(log.mock.calls[0].arguments[1], failure);
+
+        const restored = nextEvent(socket, 'restoreLogin');
+        socket.emit('restoreLogin');
+        assert.equal((await restored)[0], user._id);
+    });
+
+    await t.test('reports reconnect database failures and allows retry', async (subtest) => {
+        const user = makeUser();
+        const [socket] = await connectTabs(subtest, user);
+        await startGame(socket, 'singleplayer');
+        const failure = new Error('test reconnect failure');
+        const log = subtest.mock.method(console, 'error', () => {});
+        User.findById.mock.mockImplementationOnce(async () => { throw failure; });
+
+        const failed = nextEvent(socket, 'reconnectError');
+        socket.emit('reconnectGame');
+        assert.match((await failed)[0], /Could not reconnect to your game/);
+        assert.equal(log.mock.calls[0].arguments[1], failure);
+
+        const restored = nextEvent(socket, 'restoreWaitingRoom');
+        socket.emit('reconnectGame');
+        assert.equal((await restored)[0].player.id, user._id);
+    });
+
     await t.test('restores login with a disconnected game without claiming it', async (subtest) => {
         const user = makeUser();
         const [owner, otherTab, thirdTab] = await connectTabs(subtest, user, 3);

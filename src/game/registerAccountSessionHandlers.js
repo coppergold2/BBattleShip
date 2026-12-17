@@ -27,4 +27,10 @@ export const registerAccountSessionHandlers = (socket, {
     logoutTasks();
     setIsLoading(false);
   });
+
+  socket.on("restoreLoginError", (message) => {
+    setConnectionStatus('connected');
+    setInfo(message);
+    setIsLoading(false);
+  });
 };

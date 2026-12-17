@@ -1,9 +1,10 @@
 const { isFinishedPlayerReconnectable } = require('../services/finishedReconnectPolicy');
 
 function registerReconnectHandlers({
-    socket, userId, io, gameRooms, restoreCurrentRoom, emitLoginRestore, reconnectGracePeriodMs
+    socket, userId, io, gameRooms, restoreCurrentRoom, emitLoginRestore,
+    reportLoginRestoreError, reportReconnectError, reconnectGracePeriodMs
 }) {
-    socket.on("restoreLogin", async () => {
+    const handleLoginRestore = async () => {
         const restoreResult = await restoreCurrentRoom({ claim: false });
         if (restoreResult.pendingSocketId) {
             const isStillOwnedByOtherTab = () => {
@@ -74,16 +75,29 @@ function registerReconnectHandlers({
         if (!restoreResult.restored) {
             await emitLoginRestore("Select Your Mode");
         }
-    })
-    socket.on("reconnectGame", async () => {
-        const restoreResult = await restoreCurrentRoom({ allowTakeover: true });
-        if (!restoreResult.restored) {
-            const message = restoreResult.pendingSocketId
-                ? "This game is still active in another tab."
-                : "This game is no longer available to reconnect.";
-            socket.emit("reconnectUnavailable", message);
+    };
+
+    socket.on("restoreLogin", async () => {
+        try {
+            await handleLoginRestore();
+        } catch (error) {
+            reportLoginRestoreError(error);
         }
-    })
+    });
+
+    socket.on("reconnectGame", async () => {
+        try {
+            const restoreResult = await restoreCurrentRoom({ allowTakeover: true });
+            if (!restoreResult.restored) {
+                const message = restoreResult.pendingSocketId
+                    ? "This game is still active in another tab."
+                    : "This game is no longer available to reconnect.";
+                socket.emit("reconnectUnavailable", message);
+            }
+        } catch (error) {
+            reportReconnectError(error);
+        }
+    });
 }
 
 module.exports = registerReconnectHandlers;
