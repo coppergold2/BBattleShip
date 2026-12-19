@@ -1404,6 +1404,44 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await home;
     });
 
+    for (const { finished, changeFleet } of [
+        { finished: true, changeFleet: true },
+        { finished: false, changeFleet: false }
+    ]) {
+        await t.test(`single-player ${finished ? 'replay' : 'restart'} announces only the fleet used in the new game`, async (subtest) => {
+            const user = makeUser();
+            const [owner, otherTab] = await connectTabs(subtest, user, 2);
+            await startGame(owner, 'singleplayer');
+            const originalMessage = nextEvent(owner, 'message', (message) => message.text.includes('Your ship locations'));
+            await startMatch(owner, fleet);
+            assert.ok((await originalMessage)[0].text.includes(JSON.stringify(fleet)));
+            if (finished) await finishSinglePlayer(owner, otherTab);
+
+            const messages = [];
+            owner.on('message', (message) => messages.push(message));
+            const restarted = nextEvent(owner, 'restartGame');
+            owner.emit('restartSinglePlayer');
+            await restarted;
+
+            const nextFleet = changeFleet
+                ? { ...fleet, destroyer: [50, 51] }
+                : fleet;
+            let gameStarted = false;
+            owner.once('start', () => { gameStarted = true; });
+            const nextMessage = nextEvent(owner, 'message', (message) =>
+                gameStarted && message.text.includes('Your ship locations'));
+            await startMatch(owner, nextFleet);
+            await nextMessage;
+            const home = nextEvent(owner, 'home');
+            owner.emit('home');
+            await home;
+
+            const shipMessages = messages.filter((message) => message.text.includes('Your ship locations'));
+            assert.equal(shipMessages.length, 1);
+            assert.ok(shipMessages[0].text.includes(JSON.stringify(nextFleet)));
+        });
+    }
+
     await t.test('replaying a finished single-player game updates other tabs and restores placement', async (subtest) => {
         const user = makeUser();
         const [owner, otherTab] = await connectTabs(subtest, user, 2);

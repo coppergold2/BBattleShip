@@ -1,6 +1,6 @@
 {
   "name": "battleship",
-  "version": "0.5.46",
+  "version": "0.5.47",
   "private": true,
   "proxy": "http://localhost:3001",
   "dependencies": {
