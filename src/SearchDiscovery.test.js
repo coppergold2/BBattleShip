@@ -25,3 +25,20 @@ test('publishes consistent, crawlable URLs and social previews', () => {
   expect(page.querySelector('meta[name="twitter:image"]').content).toBe(image.href);
   expect(existsSync(path.join(process.cwd(), 'public', path.basename(image.pathname)))).toBe(true);
 });
+
+test('describes account-free guest play in search and social previews', () => {
+  const page = new DOMParser().parseFromString(read('index.html'), 'text/html');
+  const description = page.querySelector('meta[name="description"]').content;
+  const socialDescriptions = [
+    page.querySelector('meta[property="og:description"]').content,
+    page.querySelector('meta[name="twitter:description"]').content,
+  ];
+
+  expect(page.title).toMatch(/without an account/i);
+  expect(description).toMatch(/without an account/i);
+  expect(description).toMatch(/guest/i);
+  expect(description).toMatch(/account to save match history/i);
+  for (const socialDescription of socialDescriptions) {
+    expect(socialDescription).toMatch(/no account.*guest/i);
+  }
+});
