@@ -20,7 +20,7 @@ const Login = ({ handleFormChange, handleLogin, handleRegister, handleGuest, han
   return (
     <main className="auth-page">
       <section className="game-intro" aria-label="About BBattleShip">
-        <p>Play BBattleShip in your browser against the computer or another player. Play as a guest or create an account to track your match history.</p>
+        <p>Play BBattleShip in your browser against the computer or another player. Play as a guest without an account, or create an account to save your match history.</p>
         <h2>How to play</h2>
         <p>Place your fleet on the board, then take turns firing at your opponent's grid. Find and sink every opposing ship to win.</p>
       </section>
