@@ -122,6 +122,137 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         socket.emit('command', JSON.stringify(fleet));
         await placement;
     };
+    const makeGuest = async () => {
+        const response = await fetch(`${url}/api/auth/guest`, { method: 'POST' });
+        assert.equal(response.status, 201);
+        const guest = await response.json();
+        return { ...guest, cookie: response.headers.get('set-cookie').split(';')[0] };
+    };
+    const connectGuest = async (subtest, guest, count = 1) => {
+        const sockets = Array.from({ length: count }, () => connect(url, {
+            extraHeaders: { Cookie: guest.cookie }, forceNew: true, reconnection: false
+        }));
+        subtest.after(() => sockets.forEach((socket) => socket.disconnect()));
+        await Promise.all(sockets.map((socket) => nextEvent(socket, 'connect')));
+        return sockets;
+    };
+
+    await t.test('guest sessions restore single-player results and revoke their socket credentials', async (subtest) => {
+        const guest = await makeGuest();
+        assert.equal(guest.isGuest, true);
+        const session = await fetch(`${url}/api/auth/session`, { headers: { Cookie: guest.cookie } });
+        assert.equal((await session.json()).id, guest.id);
+        const conflict = await fetch(`${url}/api/auth/guest`, {
+            method: 'POST', headers: { Cookie: guest.cookie }
+        });
+        assert.equal(conflict.status, 409);
+        const loginConflict = await fetch(`${url}/api/auth/login`, {
+            method: 'POST', headers: { Cookie: guest.cookie, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: 'account@example.test', password: 'password' })
+        });
+        assert.equal(loginConflict.status, 409);
+        const [owner, other] = await connectGuest(subtest, guest, 2);
+        const additional = await connectGuest(subtest, guest, 2);
+        const overLimit = connect(url, {
+            extraHeaders: { Cookie: guest.cookie }, forceNew: true, reconnection: false
+        });
+        subtest.after(() => overLimit.disconnect());
+        assert.equal((await nextEvent(overLimit, 'connect_error'))[0].message, 'Guest connection limit reached');
+        additional.forEach((socket) => socket.disconnect());
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner);
+        const chatLimit = nextEvent(owner, 'alert', (message) => message.includes('Too many messages'));
+        for (let i = 0; i < 11; i++) owner.emit('message', 'hello');
+        await chatLimit;
+        await finishSinglePlayer(owner, other);
+        const restored = nextEvent(other, 'restoreFinishedGame');
+        other.emit('reconnectGame');
+        assert.match((await restored)[0].resultMessage, /won/);
+        const home = nextEvent(other, 'home');
+        other.emit('home');
+        await home;
+
+        const response = await fetch(`${url}/api/auth/logout`, {
+            method: 'POST',
+            headers: { Cookie: guest.cookie, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ socketId: other.id })
+        });
+        assert.equal(response.status, 200);
+        const revoked = await fetch(`${url}/api/auth/session`, { headers: { Cookie: guest.cookie } });
+        assert.equal(revoked.status, 401);
+        const rejected = connect(url, {
+            extraHeaders: { Cookie: guest.cookie }, forceNew: true, reconnection: false
+        });
+        subtest.after(() => rejected.disconnect());
+        assert.match((await nextEvent(rejected, 'connect_error'))[0].message, /Invalid token/);
+    });
+
+    await t.test('guest players can complete and restore a multiplayer game', async (subtest) => {
+        const first = await makeGuest();
+        const second = await makeGuest();
+        const [initial, winner, observer] = await connectGuest(subtest, first, 3);
+        const [loser] = await connectGuest(subtest, second);
+        await startGame(initial, 'multiplayer');
+        await startGame(loser, 'multiplayer');
+        await placeFleet(initial);
+        await placeFleet(loser);
+        const available = nextEvent(winner, 'reconnectAvailable', (event) => !event.activeElsewhere);
+        initial.io.engine.close();
+        await available;
+        const waiting = nextEvent(winner, 'restoreWaitingRoom');
+        winner.emit('reconnectGame');
+        assert.equal((await waiting)[0].player.id, first.id);
+        const started = nextEvent(winner, 'start');
+        winner.emit('start');
+        await started;
+        const finished = nextEvent(observer, 'reconnectAvailable', (event) => event.finished);
+        for (const position of Object.values(fleet).flat()) winner.emit('attack', position);
+        await finished;
+        const restored = nextEvent(observer, 'restoreFinishedGame');
+        observer.emit('reconnectGame');
+        assert.match((await restored)[0].resultMessage, /won/);
+        for (const socket of [observer, loser]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('an account can play a guest and record the result', async (subtest) => {
+        const account = makeUser();
+        const guest = await makeGuest();
+        const limited = await fetch(`${url}/api/auth/guest`, { method: 'POST' });
+        assert.equal(limited.status, 429);
+        const [accountSocket] = await connectTabs(subtest, account);
+        const [guestSocket] = await connectGuest(subtest, guest);
+        let saved;
+        saveGame = async (game) => { saved = game; return game; };
+        try {
+            await startGame(guestSocket, 'multiplayer');
+            await startGame(accountSocket, 'multiplayer');
+            await placeFleet(guestSocket);
+            await placeFleet(accountSocket);
+            const started = nextEvent(guestSocket, 'start');
+            guestSocket.emit('start');
+            await started;
+            const quit = nextEvent(guestSocket, 'oquit');
+            const accountHome = nextEvent(accountSocket, 'home');
+            accountSocket.emit('home');
+            await Promise.all([quit, accountHome]);
+            assert.equal(saved.winner.isGuest, true);
+            assert.equal(saved.winner.user, null);
+            assert.equal(String(saved.loser.user), account._id);
+            const guestHome = nextEvent(guestSocket, 'home');
+            guestSocket.emit('home');
+            await guestHome;
+            const eventLimit = nextEvent(guestSocket, 'alert', (message) => message.includes('Too many requests'));
+            const disconnected = nextEvent(guestSocket, 'disconnect');
+            for (let i = 0; i < 201; i++) guestSocket.emit('heartbeat');
+            await Promise.all([eventLimit, disconnected]);
+        } finally {
+            saveGame = async (game) => game;
+        }
+    });
 
     await t.test('rejects socket connections without a valid token cookie', async (subtest) => {
         for (const [cookieHeader, expectedError] of [

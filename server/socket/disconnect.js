@@ -1,4 +1,4 @@
-const User = require('../models/User');
+const { findPlayer, setPlayerRoom } = require('../services/guestSessions');
 const { createSystemMessage } = require('../services/chatMessages');
 
 function registerDisconnectHandler({
@@ -31,9 +31,8 @@ function registerDisconnectHandler({
             }
             if (getGameRoom().isSinglePlayer && getGameRoom().start === false) {
                 if (forceDisconnect) {
-                    const user = await User.findById(userId)
-                    user.currGameRoom = null;
-                    await user.save();
+                    const user = await findPlayer(userId);
+                    await setPlayerRoom(user, null);
                     deleteGameRoom(getGameRoom().roomCode);
                 } else {
                     getGameRoom().players[userId].connected = false;
@@ -69,9 +68,8 @@ function registerDisconnectHandler({
                     } else {
                         deleteGameRoom(getGameRoom().roomCode);
                     }
-                    const user = await User.findById(userId)
-                    user.currGameRoom = null;
-                    await user.save();
+                    const user = await findPlayer(userId);
+                    await setPlayerRoom(user, null);
                 }
                 else {
                     getGameRoom().players[userId].connected = false;

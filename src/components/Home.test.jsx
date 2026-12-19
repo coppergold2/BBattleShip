@@ -54,6 +54,23 @@ test('supports an empty match history and zero recent win rate', () => {
   expect(screen.queryByText(/Opponent:/)).not.toBeInTheDocument();
 });
 
+test('identifies guest opponents without confusing them with the computer', () => {
+  const guestMatch = {
+    ...homeStats.lastTenGames[0],
+    loser: { user: null, isGuest: true, isComputer: false, numHits: 1, numMisses: 2 },
+  };
+  render(<Home homeStats={{ ...homeStats, lastTenGames: [guestMatch] }} />);
+  expect(screen.getByText('Guest', { exact: true })).toBeInTheDocument();
+  expect(screen.queryByText('Computer', { exact: true })).not.toBeInTheDocument();
+});
+
+test('shows temporary-session information instead of account history for guests', () => {
+  render(<Home homeStats={{ ...homeStats, isGuest: true }} />);
+  expect(screen.getByText(/Guest session: history is not saved/)).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Match History' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Two Player Mode' })).toBeInTheDocument();
+});
+
 test('dispatches the selected game mode', () => {
   const handleSinglePlayerClick = vi.fn();
   const handleMultiPlayerClick = vi.fn();

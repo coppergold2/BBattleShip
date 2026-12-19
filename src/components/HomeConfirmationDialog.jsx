@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 
 const HomeConfirmationDialog = ({
   homeConfirmation,
+  isGuest,
   setHomeConfirmation,
   pendingGameStart,
   setPendingGameStart,
@@ -89,7 +90,9 @@ const HomeConfirmationDialog = ({
               : homeConfirmation === 'restart'
                 ? 'Your current round will be discarded. Your ship layout will stay in place for the new round.'
                 : homeConfirmation === 'replay'
-                  ? 'Your completed result is saved. Ready to start a fresh round?'
+                  ? isGuest
+                    ? 'Guest results are not saved. Ready to start a fresh round?'
+                    : 'Your completed result is saved. Ready to start a fresh round?'
                   : 'Leaving will discard this game session'}
           </p>
         </div>

@@ -1,7 +1,7 @@
 // Login.js
 import React from "react";
 
-const Login = ({ handleFormChange, handleLogin, handleRegister, handleNewUserClick, form, register, handleBackClick, authError }) => {
+const Login = ({ handleFormChange, handleLogin, handleRegister, handleGuest, handleNewUserClick, form, register, handleBackClick, authError }) => {
 
 
   const handleSubmit = (e) => {
@@ -20,7 +20,7 @@ const Login = ({ handleFormChange, handleLogin, handleRegister, handleNewUserCli
   return (
     <main className="auth-page">
       <section className="game-intro" aria-label="About BBattleShip">
-        <p>Play BBattleShip in your browser against the computer or another player. Create an account to start playing and track your match history.</p>
+        <p>Play BBattleShip in your browser against the computer or another player. Play as a guest or create an account to track your match history.</p>
         <h2>How to play</h2>
         <p>Place your fleet on the board, then take turns firing at your opponent's grid. Find and sink every opposing ship to win.</p>
       </section>
@@ -92,6 +92,10 @@ const Login = ({ handleFormChange, handleLogin, handleRegister, handleNewUserCli
         ) : (
           <button className="auth-secondary" type="button" onClick={handleNewUserClick}>Create account</button>
         )}
+      </div>
+      <div className="auth-switch">
+        <button className="auth-secondary" type="button" onClick={handleGuest}>Play as guest</button>
+        <span>Guest progress and history are temporary.</span>
       </div>
     </main>
   );

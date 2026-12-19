@@ -79,6 +79,30 @@ test('reports unexpected session restoration errors', async () => {
   expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
 });
 
+test('starts a guest session and preserves its identity during socket restoration', async () => {
+  const guest = {
+    id: 'guest:123', userName: 'Guest-123', isGuest: true,
+    games: [], allGameStats: { wins: 0, losses: 0, winRate: 0 },
+  };
+  api.post.mockResolvedValue({ data: guest });
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Play as guest' }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/auth/guest'));
+  expect(await screen.findByText(/Guest session: history is not saved/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'End guest session' })).toBeInTheDocument();
+  const socket = createSocket.mock.results[0].value;
+  const restore = socket.on.mock.calls.find(([event]) => event === 'restoreLogin')[1];
+  act(() => restore(guest.id, guest.userName, guest.games, guest.allGameStats, 'Select Your Mode'));
+  expect(screen.getByText(/Guest session: history is not saved/)).toBeInTheDocument();
+});
+
+test('reports guest session creation failures on the login screen', async () => {
+  api.post.mockRejectedValue({ response: { data: { message: 'Too many requests' } } });
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Play as guest' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests');
+});
+
 test('keyboard placement previews and blocks invalid positions before sending a valid placement', async () => {
   const user = userEvent.setup();
   const socketInstance = {
@@ -295,6 +319,28 @@ test.each([
   const totalStats = within(screen.getByRole('heading', { name: 'Total Game Stats' }).parentElement);
   expect(totalStats.getByText(`Wins: ${totals.wins}`)).toBeInTheDocument();
   expect(totalStats.getByText(`Losses: ${totals.losses}`)).toBeInTheDocument();
+});
+
+test.each([
+  [true, 'Guest results are not saved. Ready to start a fresh round?'],
+  [false, 'Your completed result is saved. Ready to start a fresh round?'],
+])('shows the correct replay message when isGuest is %s', async (isGuest, message) => {
+  const allGameStats = { wins: 0, losses: 0, winRate: 0 };
+  api.get.mockResolvedValue({
+    data: { id: isGuest ? 'guest:123' : 'user-id', userName: 'Player', isGuest, games: [], allGameStats },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const handlerFor = (name) => socketInstance.on.mock.calls
+    .find(([event]) => event === name)[1];
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('start')();
+    handlerFor('win')('You win!', [], allGameStats);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+  expect(screen.getByRole('dialog', { name: 'Play another round?' })).toHaveTextContent(message);
 });
 
 test('sends login credentials to the auth API and opens a socket after success', async () => {

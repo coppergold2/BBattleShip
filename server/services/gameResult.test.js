@@ -73,3 +73,45 @@ test('a multiplayer forfeit saves an incomplete result for both histories', asyn
         [loserId, { $addToSet: { games: saved._id } }, { returnDocument: 'after' }]
     ]);
 });
+
+test('records an account result against a guest without creating a guest account', async (t) => {
+    const accountId = new mongoose.Types.ObjectId().toString();
+    const guestId = 'guest:test';
+    const room = {
+        gameStartTime: new Date(),
+        players: {
+            [accountId]: new Player(accountId, 'Account', 'account-socket'),
+            [guestId]: new Player(guestId, 'Guest', 'guest-socket')
+        }
+    };
+    const save = t.mock.method(Game.prototype, 'save', async function () { return this; });
+    const update = t.mock.method(User, 'findByIdAndUpdate', async () => ({}));
+    const saved = await handleGameEndDB({ ROOM: room }, guestId, accountId, 'Complete', 'ROOM');
+    assert.equal(save.mock.callCount(), 1);
+    assert.equal(saved.winner.user, null);
+    assert.equal(saved.winner.isGuest, true);
+    assert.equal(saved.winner.isComputer, false);
+    assert.equal(String(saved.loser.user), accountId);
+    assert.equal(room.resultWinnerId, guestId);
+    assert.equal(update.mock.callCount(), 1);
+    assert.equal(update.mock.calls[0].arguments[0], accountId);
+});
+
+test('keeps guest-only results in memory for reconnect without writing history', async (t) => {
+    const guestId = 'guest:test';
+    const room = {
+        gameStartTime: new Date(),
+        players: {
+            [guestId]: new Player(guestId, 'Guest', 'socket'),
+            computer: new Computer('computer')
+        }
+    };
+    const save = t.mock.method(Game.prototype, 'save', async function () { return this; });
+    const update = t.mock.method(User, 'findByIdAndUpdate', async () => ({}));
+    const result = await handleGameEndDB({ ROOM: room }, guestId, 'computer', 'Complete', 'ROOM');
+    assert.equal(room.savedGame, result);
+    assert.equal(room.resultWinnerId, guestId);
+    assert.equal(result.winner.isGuest, true);
+    assert.equal(save.mock.callCount(), 0);
+    assert.equal(update.mock.callCount(), 0);
+});

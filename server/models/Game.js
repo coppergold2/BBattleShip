@@ -11,6 +11,10 @@ const PlayerSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
+    isGuest: {
+        type: Boolean,
+        default: false
+    },
     numHits: {
         type: Number,
         required: true,

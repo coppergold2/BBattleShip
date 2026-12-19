@@ -427,6 +427,7 @@ const App = () => {
           ...prevHomeStats,
           id: res.data.id,
           userName: res.data.userName,
+          isGuest: Boolean(res.data.isGuest),
           lastTenGames: res.data.games,
           allGameStats: res.data.allGameStats
         }));
@@ -522,7 +523,7 @@ const App = () => {
 
     document.title = "BattleShip";
   }
-  const { handleLogout, handleLogin, handleRegister } = createAuthActions({
+  const { handleLogout, handleLogin, handleRegister, handleGuest } = createAuthActions({
     socket,
     setIsLoading,
     setAuthError,
@@ -554,6 +555,7 @@ const App = () => {
       )}
       <HomeConfirmationDialog
         homeConfirmation={homeConfirmation}
+        isGuest={homeStats.isGuest}
         setHomeConfirmation={setHomeConfirmation}
         pendingGameStart={pendingGameStart}
         setPendingGameStart={setPendingGameStart}
@@ -577,8 +579,8 @@ const App = () => {
           (<button className="home-button" onClick={handleHomeClick}>
             Home
           </button>) : (isLoggedIn && !singlePlayer && !multiPlayer) ?
-            (<button className="home-button" onClick={handleLogout}>
-              Logout
+            (<button className={`home-button${homeStats.isGuest ? ' guest-session-button' : ''}`} onClick={handleLogout}>
+              {homeStats.isGuest ? 'End guest session' : 'Logout'}
             </button>) : null}
       </div>
       {isLoggedIn && reconnectAvailable && (
@@ -640,6 +642,7 @@ const App = () => {
           // sendMessage={sendMessage}
           handleLogin={handleLogin}
           handleRegister={handleRegister}
+          handleGuest={handleGuest}
           handleNewUserClick={handleNewUserClick}
           handleBackClick={handleBackClick}
           form={form}

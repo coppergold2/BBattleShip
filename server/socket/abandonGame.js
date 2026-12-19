@@ -1,4 +1,4 @@
-const User = require('../models/User');
+const { findPlayer, setPlayerRoom } = require('../services/guestSessions');
 const handleGameEndDB = require('../services/gameResult');
 const { getUnhitShipLocations } = require('../services/shipReveal');
 const { createSystemMessage } = require('../services/chatMessages');
@@ -54,7 +54,7 @@ function createAbandonExistingGame({
         }
 
         try {
-            const currentUser = user || await User.findById(targetUserId);
+            const currentUser = user || await findPlayer(targetUserId);
             if (!currentUser) {
                 throw new Error(`Cannot abandon game for missing user ${targetUserId}`);
             }
@@ -130,8 +130,7 @@ function createAbandonExistingGame({
                 deleteGameRoom(currentRoom.roomCode);
             }
 
-            currentUser.currGameRoom = null;
-            await currentUser.save();
+            await setPlayerRoom(currentUser, null);
             await cleanupFinishedRoomIfUnused(currentRoom);
             rescheduleRoomReconnectExpiry(currentRoom);
             return true;

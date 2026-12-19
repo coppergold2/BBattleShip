@@ -12,6 +12,7 @@ const registerDisconnectHandler = require('./disconnect');
 const createRestoreCurrentRoom = require('./restoreGame');
 const registerReconnectHandlers = require('./reconnect');
 const createAbandonExistingGame = require('./abandonGame');
+const { findPlayer, isGuestId, getActiveGuest, allowGuestAction } = require('../services/guestSessions');
 
 function createConnectionHandler({
     io, gameRooms, userSockets, gameStartOperations, reconnectExpiryTimers, reconnectGracePeriodMs,
@@ -23,6 +24,26 @@ function createConnectionHandler({
     return async (socket) => {
         let gameRoom;
         const userId = socket.userId;
+        if (isGuestId(userId)) {
+            const expiryTimer = setTimeout(() => {
+                socket.emit('logout');
+                socket.disconnect(true);
+            }, Math.max(0, socket.guestExpiresAt - Date.now()));
+            socket.on('disconnect', () => clearTimeout(expiryTimer));
+            socket.use((packet, next) => {
+                if (!getActiveGuest(userId)) {
+                    socket.emit('logout');
+                    socket.disconnect(true);
+                    return;
+                }
+                if (!allowGuestAction(userId, 'events', 200, 10000)) {
+                    socket.emit('alert', 'Too many requests. Your guest connection has been closed.');
+                    socket.disconnect(true);
+                    return;
+                }
+                next();
+            });
+        }
         const isRoomMember = () => Boolean(
             gameRoom && gameRooms[gameRoom.roomCode] === gameRoom &&
             gameRoom.players[userId] && !gameRoom.players[userId].disconnecting &&
@@ -45,7 +66,7 @@ function createConnectionHandler({
         };
 
         const emitLoginRestore = async (message = "Select Your Mode", shouldEmit = () => true) => {
-            const user = await User.findById(userId);
+            const user = await findPlayer(userId);
             if (!user) {
                 socket.emit("logout");
                 return;
@@ -117,7 +138,7 @@ function createConnectionHandler({
         }
 
         socket.on('heartbeat', async () => {
-            if (userId) {
+            if (userId && !isGuestId(userId)) {
                 try {
                     await User.updateOne({ _id: userId }, { $set: { lastSeen: new Date() } });
                 } catch (error) {
@@ -212,6 +233,10 @@ function createConnectionHandler({
             if (isRoomExpiring()) return;
             if (!isRoomMember()) {
                 socket.emit("alert", "Join a game before sending messages.");
+                return;
+            }
+            if (isGuestId(userId) && !allowGuestAction(userId, 'chat', 10, 10000)) {
+                socket.emit("alert", "Too many messages. Please wait before sending another.");
                 return;
             }
             if (!isValidChatMessage(message)) {

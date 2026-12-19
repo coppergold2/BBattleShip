@@ -11,7 +11,8 @@ export const registerAccountSessionHandlers = (socket, {
     reset(true);
     setIsLoggedIn(true);
     setConnectionStatus('connected');
-    setHomeStats(() => ({
+    setHomeStats((previous) => ({
+      ...previous,
       id: userId,
       userName,
       lastTenGames: games,

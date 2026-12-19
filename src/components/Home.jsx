@@ -23,6 +23,11 @@ const Home = ({ handleLogout, handleSinglePlayerClick, handleMultiPlayerClick, h
     return (
         <>
             <h2 style={{ textAlign: 'center', color: 'white' }}>User: {homeStats.userName}</h2>
+            {homeStats.isGuest ? (
+                <p style={{ textAlign: 'center', color: 'white' }}>
+                    Guest session: history is not saved. Your session expires after 24 hours or when the server restarts.
+                </p>
+            ) : (<>
             <div className="home-stats-container">
                 <div className="home-stats">
                     <h2>Last 10 Games Stats</h2>
@@ -41,12 +46,12 @@ const Home = ({ handleLogout, handleSinglePlayerClick, handleMultiPlayerClick, h
             <div className="match-history">
                 {homeStats.lastTenGames.map((match, index) => {
                     const isCurrentPlayerWinner = match.winner.user && match.winner.user.id.toString() === homeStats.id;
-                    const opponent = isCurrentPlayerWinner ? match.loser.user : match.winner.user;
+                    const opponent = isCurrentPlayerWinner ? match.loser : match.winner;
                     const result = isCurrentPlayerWinner ? 'Won' : 'Lost';
                     return (
                         <div key={index} className={`match-history-item ${result.toLowerCase()}`}>
                             <p><strong>Game Date:</strong> {new Date(match.createdAt).toLocaleString()}</p>
-                            <p><strong>Opponent:</strong> {opponent ? opponent.userName : "Computer"}</p>
+                            <p><strong>Opponent:</strong> {opponent.user ? opponent.user.userName : opponent.isGuest ? "Guest" : "Computer"}</p>
                             <p><strong>Result:</strong> {result}</p>
                             <p><strong>Duration:</strong> {match.duration.toFixed(2)} seconds</p>
                             <div className="match-history-stats-container">
@@ -65,6 +70,7 @@ const Home = ({ handleLogout, handleSinglePlayerClick, handleMultiPlayerClick, h
                     );
                 })}
             </div>
+            </>)}
             <div style={{
                 display: 'flex',
                 justifyContent: 'center',

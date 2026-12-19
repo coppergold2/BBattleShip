@@ -688,6 +688,21 @@ button:where(:not(.cell):not(.ship-option)):not(:active) {
   color: yellow;
 }
 
+.guest-session-button {
+  width: auto;
+  height: auto;
+  min-height: 43px;
+  max-width: 40%;
+  flex: 0 0 auto;
+  align-self: center;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.top-most-container .title {
+  min-width: 0;
+}
+
 .reconnect-banner {
   box-sizing: border-box;
   display: flex;

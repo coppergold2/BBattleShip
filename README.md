@@ -10,6 +10,7 @@ Play Battleship against the computer or challenge another player in real time. B
 ## Features
 
 - Single-player games against the computer and real-time two-player games
+- Play without registering using a temporary guest session
 - Ship placement, in-game chat, match history, and statistics
 - Keyboard-accessible board navigation and ship placement
 - Reconnect to an interrupted game for up to five minutes
@@ -64,6 +65,10 @@ This runs linting, backend tests, frontend tests, and a production build. MongoD
 On a board, use the arrow keys to move between cells, Home or End to move to a row's start or end, and Enter or Space to select a cell. Use the Flip button to change ship orientation.
 
 After an unexpected disconnect, an in-progress game can be restored for up to five minutes. A completed game can also be reopened during that period to review its result. Game state is held in server memory, so a server restart ends active sessions. Each account can play only one game at a time.
+
+Guest sessions can play either mode and use the same reconnect window. A guest session expires after 24 hours, when ended, or when the server restarts; clearing browser cookies also loses access to it. Guest history and statistics are not saved and cannot be transferred to an account. Registered players' results against guests are saved and identify the opponent as Guest. End the guest session before signing in or registering.
+
+Guest sessions and their limits are held in process memory, like active game rooms. A multi-instance deployment requires shared session and room state, coordinated limits, and appropriate routing; sticky routing alone does not preserve sessions across restarts. Guest creation is limited to five attempts per client IP or IPv6 `/56` per 15 minutes, with a maximum of 5,000 guest sessions per process. Guest connections, game requests, and chat are also limited, and rooms with guests retain at most 500 recent messages.
 
 ## Deployment notes
 
