@@ -321,6 +321,28 @@ test.each([
   expect(totalStats.getByText(`Losses: ${totals.losses}`)).toBeInTheDocument();
 });
 
+test.each([
+  [true, 'Guest results are not saved. Ready to start a fresh round?'],
+  [false, 'Your completed result is saved. Ready to start a fresh round?'],
+])('shows the correct replay message when isGuest is %s', async (isGuest, message) => {
+  const allGameStats = { wins: 0, losses: 0, winRate: 0 };
+  api.get.mockResolvedValue({
+    data: { id: isGuest ? 'guest:123' : 'user-id', userName: 'Player', isGuest, games: [], allGameStats },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const handlerFor = (name) => socketInstance.on.mock.calls
+    .find(([event]) => event === name)[1];
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('start')();
+    handlerFor('win')('You win!', [], allGameStats);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+  expect(screen.getByRole('dialog', { name: 'Play another round?' })).toHaveTextContent(message);
+});
+
 test('sends login credentials to the auth API and opens a socket after success', async () => {
   const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   api.post.mockResolvedValue({
