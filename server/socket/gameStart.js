@@ -98,7 +98,6 @@ function registerGameStartHandlers({
 
         notifyOtherSocketsGameClaimed(gameRoom.roomCode);
         socket.emit("restartGame");
-        socket.emit("message", timestampMessage(createShipLocationMessage(player.shipLoc)));
     });
     socket.on("ostart", () => {
         if (isRoomExpiring()) return;
