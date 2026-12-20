@@ -1,13 +1,13 @@
-function getUnhitShipLocations(hitLocations, shipLocations) {
-    const unhitShips = {};
+function getRemainingShipLocations(hitLocations, shipLocations) {
+    const remainingShips = {};
     for (const [shipName, locations] of Object.entries(shipLocations)) {
-        const unhitLocations = locations.filter((location) => !hitLocations.includes(location));
-        if (unhitLocations.length > 0) {
-            unhitShips[shipName] = unhitLocations;
+        // Include hit cells so the reveal identifies the entire ship; sunk ships are already known.
+        if (locations.some((location) => !hitLocations.includes(location))) {
+            remainingShips[shipName] = locations;
         }
     }
 
-    return unhitShips;
+    return remainingShips;
 }
 
-module.exports = { getUnhitShipLocations };
+module.exports = { getRemainingShipLocations };

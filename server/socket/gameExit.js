@@ -1,7 +1,7 @@
 const { findPlayer, setPlayerRoom } = require('../services/guestSessions');
 const handleGameEndDB = require('../services/gameResult');
 const { getQuitOutcome } = require('../services/quitOutcome');
-const { getUnhitShipLocations } = require('../services/shipReveal');
+const { getRemainingShipLocations } = require('../services/shipReveal');
 const { createSystemMessage } = require('../services/chatMessages');
 const { findLast10GamesForUser, calculateWinRate } = require('../services/gameStats');
 
@@ -70,7 +70,7 @@ function registerGameExitHandlers({
                         `Your opponent ${leavingPlayer.userName} has quit, you have won!`,
                         await findLast10GamesForUser(opponentId),
                         await calculateWinRate(opponentId),
-                        getUnhitShipLocations(opponentPlayer.allHitLocations, leavingPlayer.shipLoc)
+                        getRemainingShipLocations(opponentPlayer.allHitLocations, leavingPlayer.shipLoc)
                     );
                 }
                 if (getGameRoom().isSinglePlayer) {

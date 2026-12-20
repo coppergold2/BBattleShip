@@ -1,7 +1,7 @@
 const { findPlayer } = require('../services/guestSessions');
 const { isFinishedPlayerReconnectable } = require('../services/finishedReconnectPolicy');
 const { ships } = require('../services/battleshipRules');
-const { getUnhitShipLocations } = require('../services/shipReveal');
+const { getRemainingShipLocations } = require('../services/shipReveal');
 const { timestampMessage, createSystemMessage, createShipLocationMessage } = require('../services/chatMessages');
 
 function createRestoreCurrentRoom({
@@ -133,7 +133,7 @@ function createRestoreCurrentRoom({
                 allMissLocations,
                 destroyedShips,
                 unhitShips: !won || !currentRoom.savedGame.isCompleted
-                    ? getUnhitShipLocations(player.allHitLocations, opponent.shipLoc)
+                    ? getRemainingShipLocations(player.allHitLocations, opponent.shipLoc)
                     : null,
                 resultMessage: won
                     ? "Your game is complete. You won!"

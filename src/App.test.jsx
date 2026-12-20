@@ -329,6 +329,12 @@ test.each([
     handlerFor('singleplayer')();
     handlerFor('start')();
     handlerFor('turn')();
+    handlerFor('hit')(10, 1);
+  });
+  const opponentGrid = within(screen.getByRole('grid', { name: 'Opponent board' }));
+  expect(opponentGrid.getByRole('gridcell', { name: 'Row 2, column 1, hit' }))
+    .not.toHaveClass('carrier');
+  act(() => {
     if (event === 'win') {
       handlerFor(event)(result, [], totals);
     } else {
@@ -338,10 +344,17 @@ test.each([
 
   expect(screen.getByText(`Info: ${result}`)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Play again' })).toBeInTheDocument();
-  const opponentGrid = within(screen.getByRole('grid', { name: 'Opponent board' }));
   expect(opponentGrid.getByRole('gridcell', { name: 'Row 1, column 1, not attacked' }))
     .toHaveAttribute('aria-disabled', 'true');
-  expect(opponentGrid.queryAllByRole('gridcell', { name: 'Row 2, column 1, carrier revealed' }))
+  expect(opponentGrid.queryAllByRole('gridcell', { name: 'Row 2, column 1, hit, carrier revealed' }))
+    .toHaveLength(event === 'owin' ? 1 : 0);
+  const hitCell = opponentGrid.getByRole('gridcell', {
+    name: event === 'owin' ? 'Row 2, column 1, hit, carrier revealed' : 'Row 2, column 1, hit',
+  });
+  expect(hitCell).toHaveClass('boom');
+  expect(hitCell.classList.contains('carrier')).toBe(event === 'owin');
+  expect(hitCell.classList.contains('loser')).toBe(event === 'owin');
+  expect(opponentGrid.queryAllByRole('gridcell', { name: 'Row 2, column 2, carrier revealed' }))
     .toHaveLength(event === 'owin' ? 1 : 0);
   act(() => handlerFor('home')(null));
   const totalStats = within(screen.getByRole('heading', { name: 'Total Game Stats' }).parentElement);
@@ -866,8 +879,8 @@ test.each([
         userName: 'Player',
         board: playerBoard,
         shipLoc,
-        allHitLocations: [20],
-        numHits: 1,
+        allHitLocations: [10, 20],
+        numHits: 2,
         numMisses: 2,
       },
       isSinglePlayer: false,
@@ -891,6 +904,12 @@ test.each([
   expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 2, carrier ship, hit' })).toBeInTheDocument();
   expect(playerGrid.getByRole('gridcell', { name: 'Row 1, column 6, empty, miss' })).toBeInTheDocument();
   const opponentGrid = within(screen.getByRole('grid', { name: 'Opponent board' }));
+  const hitCell = opponentGrid.getByRole('gridcell', {
+    name: won ? 'Row 2, column 1, hit' : 'Row 2, column 1, hit, carrier revealed',
+  });
+  expect(hitCell).toHaveClass('boom');
+  expect(hitCell.classList.contains('carrier')).toBe(!won);
+  expect(hitCell.classList.contains('loser')).toBe(!won);
   expect(opponentGrid.getByRole('gridcell', { name: 'Row 3, column 1, hit, destroyer sunk' })).toBeInTheDocument();
   expect(opponentGrid.getByRole('gridcell', { name: 'Row 4, column 1, miss' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Home' }));
@@ -1110,6 +1129,7 @@ test('handles an opponent quit and returns home with updated game statistics', a
   act(() => {
     handlerFor('multiplayer')();
     handlerFor('start')();
+    handlerFor('hit')(12, 1);
     handlerFor('oquit')(
       'Your opponent has quit, you have won!',
       [],
@@ -1120,6 +1140,8 @@ test('handles an opponent quit and returns home with updated game statistics', a
 
   expect(container.querySelectorAll('.opponent-board .carrier.loser')).toHaveLength(3);
   expect(container.querySelectorAll('.opponent-board .destroyer.loser')).toHaveLength(2);
+  expect(screen.getByRole('gridcell', { name: 'Row 2, column 3, hit, carrier revealed' }))
+    .toHaveClass('carrier', 'loser', 'boom');
   expect(screen.getByText('Info: Your opponent has quit, you have won!')).toBeInTheDocument();
 
   act(() => handlerFor('home')([], { wins: 1, losses: 0, winRate: 100 }));

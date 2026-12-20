@@ -1718,7 +1718,7 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const loserHome = nextEvent(loserTab, 'home');
         loserTab.emit('home');
         const [, , , revealed] = await quit;
-        assert.deepEqual(revealed.destroyer, [1]);
+        assert.deepEqual(revealed.destroyer, [0, 1]);
         assert.deepEqual((await finished)[0], {
             activeElsewhere: true,
             roomCode: winner.currGameRoom,
@@ -1752,11 +1752,25 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const started = nextEvent(winnerTab, 'start');
         winnerTab.emit('start');
         await started;
+        const winnerHit = nextEvent(winnerTab, 'hit');
+        winnerTab.emit('attack', 0);
+        await winnerHit;
+        const winnerMiss = nextEvent(winnerTab, 'miss');
+        winnerTab.emit('attack', 99);
+        await winnerMiss;
+        const loserHit = nextEvent(loserTab, 'hit');
+        loserTab.emit('attack', 10);
+        await loserHit;
+        const loserMiss = nextEvent(loserTab, 'miss');
+        loserTab.emit('attack', 99);
+        await loserMiss;
+        const loserResultEvent = nextEvent(loserTab, 'owin');
         const winnerAvailable = nextEvent(winnerOtherTab, 'reconnectAvailable');
         const loserAvailable = nextEvent(loserOtherTab, 'reconnectAvailable');
-        for (const position of Object.values(fleet).flat()) {
+        for (const position of Object.values(fleet).flat().filter((position) => position !== 0)) {
             winnerTab.emit('attack', position);
         }
+        assert.deepEqual((await loserResultEvent)[0], fleet);
         assert.equal((await winnerAvailable)[0].finished, true);
         assert.equal((await loserAvailable)[0].finished, true);
 
