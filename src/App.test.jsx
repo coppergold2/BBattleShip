@@ -227,6 +227,34 @@ test('restarts a round while keeping the placed ships', async () => {
   expect(screen.getByRole('gridcell', { name: 'Row 3, column 1, not attacked, attack' })).toBeInTheDocument();
 });
 
+test.each([
+  [false, 'Restarting will count as a loss.'],
+  [true, 'Restarting forfeits this round. Guest results are not saved.'],
+])('warns before restarting an active game when isGuest is %s', async (isGuest, message) => {
+  api.get.mockResolvedValue({
+    data: {
+      id: isGuest ? 'guest:123' : 'user-id', userName: 'Player', isGuest,
+      games: [], allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socket = createSocket.mock.results[0].value;
+  const handlerFor = (name) => socket.on.mock.calls.find(([event]) => event === name)[1];
+  act(() => {
+    handlerFor('singleplayer')();
+    handlerFor('start')();
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Restart game' }));
+  const dialog = screen.getByRole('dialog', { name: 'Restart this game?' });
+  expect(dialog).toHaveTextContent(message);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Keep playing' }));
+  expect(socket.emit).not.toHaveBeenCalledWith('restartSinglePlayer');
+  fireEvent.click(screen.getByRole('button', { name: 'Restart game' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restart game' }));
+  expect(socket.emit).toHaveBeenCalledWith('restartSinglePlayer');
+});
+
 test('applies combat updates to both boards, counters and turn', async () => {
   api.get.mockResolvedValue({
     data: {

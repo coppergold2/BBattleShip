@@ -88,7 +88,9 @@ const HomeConfirmationDialog = ({
               : homeConfirmation === 'claimWin'
                 ? 'Your opponent is disconnected. Returning Home now will record a win for you.'
               : homeConfirmation === 'restart'
-                ? 'Your current round will be discarded. Your ship layout will stay in place for the new round.'
+                ? isGuest
+                  ? 'Restarting forfeits this round. Guest results are not saved. Your ship layout will stay in place for the new round.'
+                  : 'Restarting will count as a loss. Your ship layout will stay in place for the new round.'
                 : homeConfirmation === 'replay'
                   ? isGuest
                     ? 'Guest results are not saved. Ready to start a fresh round?'

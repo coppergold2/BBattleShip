@@ -18,7 +18,7 @@ function createAbandonExistingGame({
         expectedDisconnectedAt = null,
         isReconnectExpiry = false
     ) => {
-        if (player.disconnecting ||
+        if (player.disconnecting || currentRoom.restartInProgress ||
             (currentRoom.reconnectExpiryInProgress && !isReconnectExpiry) ||
             (expectedDisconnectedAt != null && (player.connected ||
                 player.disconnectedAt !== expectedDisconnectedAt ||
