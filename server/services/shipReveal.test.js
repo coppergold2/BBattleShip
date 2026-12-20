@@ -1,16 +1,20 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { getUnhitShipLocations } = require('./shipReveal');
+const { getRemainingShipLocations } = require('./shipReveal');
 
-test('returns unhit locations while omitting ships already fully sunk', () => {
+test('returns all locations of remaining ships while omitting sunk and unplaced ships', () => {
     assert.deepEqual(
-        getUnhitShipLocations([1, 2, 8], {
+        getRemainingShipLocations([1, 2, 8, 10, 11], {
             carrier: [1, 2, 3, 4, 5],
-            destroyer: [8, 9]
+            destroyer: [8, 9],
+            submarine: [20, 21, 22],
+            cruiser: [10, 11],
+            battleship: []
         }),
         {
-            carrier: [3, 4, 5],
-            destroyer: [9]
+            carrier: [1, 2, 3, 4, 5],
+            destroyer: [8, 9],
+            submarine: [20, 21, 22]
         }
     );
 });

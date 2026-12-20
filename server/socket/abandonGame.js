@@ -1,6 +1,6 @@
 const { findPlayer, setPlayerRoom } = require('../services/guestSessions');
 const handleGameEndDB = require('../services/gameResult');
-const { getUnhitShipLocations } = require('../services/shipReveal');
+const { getRemainingShipLocations } = require('../services/shipReveal');
 const { createSystemMessage } = require('../services/chatMessages');
 const { findLast10GamesForUser, calculateWinRate } = require('../services/gameStats');
 
@@ -89,7 +89,7 @@ function createAbandonExistingGame({
                             `Your opponent ${player.userName} has quit, you have won!`,
                             await findLast10GamesForUser(opponentId),
                             await calculateWinRate(opponentId),
-                            getUnhitShipLocations(opponent.allHitLocations, player.shipLoc));
+                            getRemainingShipLocations(opponent.allHitLocations, player.shipLoc));
                         io.to(opponent.socketId).emit("message", message);
                     }
                     player.connected = false;

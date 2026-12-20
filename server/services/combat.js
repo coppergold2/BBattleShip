@@ -1,7 +1,7 @@
 const { Player, Computer } = require('./gameSession');
 const { ships } = require('./battleshipRules');
 const { createPlayerMessage } = require('./chatMessages');
-const { getUnhitShipLocations } = require('./shipReveal');
+const { getRemainingShipLocations } = require('./shipReveal');
 const { findLast10GamesForUser, calculateWinRate } = require('./gameStats');
 const handleGameEndDB = require('./gameResult');
 
@@ -131,7 +131,7 @@ function createCombatHandlers({ gameRooms, io, addMessage, handleAIDestroy, noti
                     const allGameStats = await calculateWinRate(receiver)
                     io.to(gameRoom.players[receiver].socketId).emit(
                         "owin",
-                        getUnhitShipLocations(gameRoom.players[receiver].allHitLocations, gameRoom.players[hitter].shipLoc),
+                        getRemainingShipLocations(gameRoom.players[receiver].allHitLocations, gameRoom.players[hitter].shipLoc),
                         games,
                         allGameStats
                     );

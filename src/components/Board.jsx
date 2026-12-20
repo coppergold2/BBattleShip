@@ -164,7 +164,8 @@ const Board = ({
         activeShip ? `, place ${activeShip}` : ', select a ship first') : '';
       return `${coordinate}, ${contents}${result}${action}`;
     }
-    const result = cell.hit ? (cell.shipName ? `hit, ${cell.shipName} sunk` : 'hit') :
+    const result = cell.hit ? (cell.shipName ? `hit, ${cell.shipName} sunk` :
+      cell.unHitShip ? `hit, ${cell.unHitShip} revealed` : 'hit') :
       cell.miss ? 'miss' : cell.unHitShip ? `${cell.unHitShip} revealed` : 'not attacked';
     const action = turn === true && !cell.hit && !cell.miss ? ', attack' : '';
     return `${coordinate}, ${result}${action}`;
