@@ -26,15 +26,17 @@ const Chat = ({ messages, input, sendMessage, handleInputChange, multiPlayer, us
       <div className="chat-header">Chat</div>
       <div className="chat-messages" ref={chatMessagesRef}>
         {messages.map((msg, index) => {
-          const owner = msg.type === 'system' ? 'admin' : msg.sender === userName ? 'player' : 'opponent';
+          const isCombat = msg.type === 'player' && msg.category === 'combat';
+          const isComputer = isCombat && msg.isComputer === true;
+          const owner = msg.type === 'system' ? 'admin' : !isComputer && msg.sender === userName ? 'player' : 'opponent';
           const sentAt = msg.sentAt && new Date(msg.sentAt);
           const formattedTime = sentAt && !Number.isNaN(sentAt.getTime())
             ? timeFormatter.format(sentAt)
             : null;
 
           return (
-            <div key={index} className={`chat-message chat-message-${owner}`}>
-              <strong>{msg.type === 'system' ? 'System' : `Player (${msg.sender})`}:</strong>{' '}
+            <div key={index} className={`chat-message chat-message-${owner}${isCombat ? ' chat-message-combat' : ''}`}>
+              <strong>{msg.type === 'system' ? 'System' : `${isComputer ? 'Computer' : 'Player'} (${msg.sender})${isCombat ? ' - Move' : ''}`}:</strong>{' '}
               <span className="chat-message-content">{msg.text}</span>
               {formattedTime && (
                 <time className="chat-message-time" dateTime={msg.sentAt}>

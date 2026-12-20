@@ -29,6 +29,60 @@ test('labels player, opponent, and admin messages distinctly and shows 24-hour t
   expect(container.querySelector('time')).not.toHaveTextContent(/AM|PM/i);
 });
 
+test('distinguishes combat updates from typed messages, including identical text', () => {
+  render(
+    <Chat
+      messages={[
+        { type: 'player', sender: 'Player', text: 'hit at row 1 column 2.' },
+        { type: 'player', sender: 'Player', category: 'combat', text: 'hit at row 1 column 2.' },
+        { type: 'player', sender: 'Opponent', category: 'combat', text: 'missed at row 2 column 3.' },
+        { type: 'player', sender: 'AI', category: 'combat', isComputer: true, text: 'sunk the destroyer ship.' },
+        { type: 'system', text: 'Game started.' },
+      ]}
+      input=""
+      multiPlayer
+      userName="Player"
+      sendMessage={vi.fn()}
+      handleInputChange={vi.fn()}
+    />
+  );
+
+  const [typed, hit] = screen.getAllByText('hit at row 1 column 2.');
+  expect(typed.parentElement).toHaveClass('chat-message-player');
+  expect(typed.parentElement).not.toHaveClass('chat-message-combat');
+  expect(typed.parentElement).toHaveTextContent('Player (Player):');
+  expect(hit.parentElement).toHaveClass('chat-message-player', 'chat-message-combat');
+  expect(hit.parentElement).toHaveTextContent('Player (Player) - Move:');
+  expect(screen.getByText('missed at row 2 column 3.').parentElement)
+    .toHaveClass('chat-message-opponent', 'chat-message-combat');
+  expect(screen.getByText('sunk the destroyer ship.').parentElement)
+    .toHaveTextContent('Computer (AI) - Move:');
+  expect(screen.getByText('Game started.').parentElement).not.toHaveClass('chat-message-combat');
+});
+
+test('distinguishes a human named AI from the computer in single-player moves', () => {
+  render(
+    <Chat
+      messages={[
+        { type: 'player', sender: 'AI', category: 'combat', isComputer: false, text: 'hit at row 1 column 1.' },
+        { type: 'player', sender: 'AI', category: 'combat', isComputer: true, text: 'missed at row 2 column 2.' },
+      ]}
+      input=""
+      multiPlayer={false}
+      userName="AI"
+      sendMessage={vi.fn()}
+      handleInputChange={vi.fn()}
+    />
+  );
+
+  const playerMove = screen.getByText('hit at row 1 column 1.').parentElement;
+  const computerMove = screen.getByText('missed at row 2 column 2.').parentElement;
+  expect(playerMove).toHaveTextContent('Player (AI) - Move:');
+  expect(playerMove).toHaveClass('chat-message-player');
+  expect(computerMove).toHaveTextContent('Computer (AI) - Move:');
+  expect(computerMove).toHaveClass('chat-message-opponent');
+});
+
 test('sends a message on Enter and from the Send button', () => {
   const sendMessage = vi.fn();
   const handleInputChange = vi.fn();

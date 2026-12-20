@@ -12,6 +12,7 @@ Play Battleship against the computer or challenge another player in real time. B
 - Single-player games against the computer and real-time two-player games
 - Play without registering using a temporary guest session
 - Ship placement, in-game chat, match history, and statistics
+- Colour-coded chat distinguishes player messages from labelled combat moves, including computer moves
 - Keyboard-accessible board navigation and ship placement
 - Reconnect to an interrupted game for up to five minutes
 

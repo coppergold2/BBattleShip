@@ -1,21 +1,21 @@
 const { Player, Computer } = require('./gameSession');
 const { ships } = require('./battleshipRules');
-const { createPlayerMessage } = require('./chatMessages');
+const { createCombatMessage } = require('./chatMessages');
 const { getRemainingShipLocations } = require('./shipReveal');
 const { findLast10GamesForUser, calculateWinRate } = require('./gameStats');
 const handleGameEndDB = require('./gameResult');
 
 function createCombatHandlers({ gameRooms, io, addMessage, handleAIDestroy, notifyFinishedGameAvailable, scheduleFinishedRoomExpiry }) {
-    const hitMessage = (col, row, userName) => {
-        return createPlayerMessage(userName, `hit at row ${row} column ${col}.`);
+    const hitMessage = (col, row, player) => {
+        return createCombatMessage(player.userName, `hit at row ${row} column ${col}.`, player instanceof Computer);
     }
 
-    const destroyMessage = (shipName, userName) => {
-        return createPlayerMessage(userName, `sunk the ${shipName} ship.`);
+    const destroyMessage = (shipName, player) => {
+        return createCombatMessage(player.userName, `sunk the ${shipName} ship.`, player instanceof Computer);
     }
 
-    const missMessage = (col, row, userName) => {
-        return createPlayerMessage(userName, `missed at row ${row} column ${col}.`);
+    const missMessage = (col, row, player) => {
+        return createCombatMessage(player.userName, `missed at row ${row} column ${col}.`, player instanceof Computer);
     }
 
     const checkShip = (opponent, pos, roomCode) => {
@@ -66,7 +66,7 @@ function createCombatHandlers({ gameRooms, io, addMessage, handleAIDestroy, noti
         const { row, col } = getRowAndColumn(pos);
         gameRoom.players[misser].numMisses++;
         gameRoom.players[receiver].board[pos] = 3;
-        const message = addMessage(gameRoom, missMessage(row, col, gameRoom.players[misser].userName));
+        const message = addMessage(gameRoom, missMessage(row, col, gameRoom.players[misser]));
         io.to(gameRoom.roomCode).emit("message", message)
         if (gameRoom.players[misser] instanceof Computer) {
             io.to(gameRoom.players[receiver].socketId).emit("omiss", pos, gameRoom.players[misser].numMisses)  // gameRoom.players[receiver].socketId
@@ -90,7 +90,7 @@ function createCombatHandlers({ gameRooms, io, addMessage, handleAIDestroy, noti
         gameRoom.players[receiver].board[pos] = 2;
         gameRoom.players[hitter].numHits++;
         const { row, col } = getRowAndColumn(pos);
-        const message = addMessage(gameRoom, hitMessage(row, col, gameRoom.players[hitter].userName));
+        const message = addMessage(gameRoom, hitMessage(row, col, gameRoom.players[hitter]));
         io.to(gameRoom.roomCode).emit("message", message)
         if (gameRoom.players[receiver] instanceof Player) {
             io.to(gameRoom.players[receiver].socketId).emit("ohit", pos, gameRoom.players[hitter].numHits)
@@ -112,7 +112,7 @@ function createCombatHandlers({ gameRooms, io, addMessage, handleAIDestroy, noti
         const result = checkShip(receiver, pos, roomCode);
         if (result !== "normal") {
             gameRoom.players[hitter].numDestroyShip++;
-            const message = addMessage(gameRoom, destroyMessage(result[0], gameRoom.players[hitter].userName));
+            const message = addMessage(gameRoom, destroyMessage(result[0], gameRoom.players[hitter]));
             io.to(gameRoom.roomCode).emit("message", message)
             if (gameRoom.players[hitter] instanceof Player) {
                 io.to(gameRoom.players[hitter].socketId).emit("destroy", result);

@@ -607,6 +607,7 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         assert.equal(message.type, 'player');
         assert.equal(message.sender, 'admin');
         assert.equal(message.text, 'x'.repeat(1000));
+        assert.equal(message.category, undefined);
         const home = nextEvent(socket, 'home');
         socket.emit('home');
         await home;
@@ -861,13 +862,23 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const secondHit = nextEvent(first, 'hit');
         const destroyed = nextEvent(first, 'destroy');
         const hitMessage = nextEvent(first, 'message', (message) => message.text === 'hit at row 1 column 2.');
+        const opponentHitMessage = nextEvent(second, 'message', (message) => message.text === 'hit at row 1 column 2.');
+        const sunkMessage = nextEvent(first, 'message', (message) => message.text === 'sunk the destroyer ship.');
         first.emit('attack', 1);
         assert.deepEqual((await secondHit).slice(0, 2), [1, 2]);
         assert.equal((await destroyed)[0][0], 'destroyer');
         assert.equal((await hitMessage)[0].sender, 'Player');
+        assert.equal((await hitMessage)[0].category, 'combat');
+        assert.equal((await hitMessage)[0].isComputer, false);
+        assert.deepEqual((await opponentHitMessage)[0], (await hitMessage)[0]);
+        assert.equal((await sunkMessage)[0].category, 'combat');
+        assert.equal((await sunkMessage)[0].isComputer, false);
         const miss = nextEvent(first, 'miss');
+        const missMessage = nextEvent(first, 'message', (message) => message.text === 'missed at row 10 column 10.');
         first.emit('attack', 99);
         assert.deepEqual((await miss).slice(0, 2), [99, 1]);
+        assert.equal((await missMessage)[0].category, 'combat');
+        assert.equal((await missMessage)[0].isComputer, false);
         const rejected = nextEvent(first, 'info');
         first.emit('attack', 98);
         assert.equal((await rejected)[0], 'Please wait for your turn.');
@@ -943,7 +954,10 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
     });
 
     await t.test('AI continues targeting a damaged ship and reports when it sinks', async (subtest) => {
-        const [owner] = await connectTabs(subtest, makeUser());
+        const user = makeUser();
+        user.userName = 'AI';
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        let activeSocket = owner;
         const playerFleet = {
             carrier: [34, 44, 54, 64, 74],
             battleship: [0, 1, 2, 3],
@@ -955,17 +969,37 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await startMatch(owner, playerFleet);
         const random = mock.method(Math, 'random', () => 0);
         try {
+            const playerHit = nextEvent(owner, 'hit');
+            owner.emit('attack', 0);
+            await playerHit;
             const firstTurn = nextEvent(owner, 'turn');
             owner.emit('attack', 99);
             await firstTurn;
 
-            const sunk = nextEvent(owner, 'message', (message) => message.text === 'sunk the carrier ship.');
-            owner.emit('attack', 98);
-            assert.equal((await sunk)[0].sender, 'AI');
+            const restored = nextEvent(otherTab, 'restoreGame');
+            const takenOver = nextEvent(owner, 'gameTakenOver');
+            otherTab.emit('reconnectGame');
+            const [, , messages] = await restored;
+            activeSocket = otherTab;
+            await takenOver;
+            const combatMessages = messages.filter((message) => message.category === 'combat');
+            assert.ok(combatMessages.some((message) => message.sender === 'AI' && message.isComputer === false));
+            for (const prefix of ['hit at', 'missed at']) {
+                assert.ok(combatMessages.some((message) =>
+                    message.sender === 'AI' && message.isComputer === true && message.text.startsWith(prefix)
+                ));
+            }
+
+            const sunk = nextEvent(otherTab, 'message', (message) => message.text === 'sunk the carrier ship.');
+            otherTab.emit('attack', 98);
+            const [message] = await sunk;
+            assert.equal(message.sender, 'AI');
+            assert.equal(message.category, 'combat');
+            assert.equal(message.isComputer, true);
         } finally {
             random.mock.restore();
-            const home = nextEvent(owner, 'home');
-            owner.emit('home');
+            const home = nextEvent(activeSocket, 'home');
+            activeSocket.emit('home');
             await home;
         }
     });
@@ -1006,7 +1040,7 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const takenOver = nextEvent(owner, 'gameTakenOver');
         const restored = nextEvent(otherTab, 'restoreGame');
         otherTab.emit('reconnectGame');
-        const [player, isSinglePlayer, , opponentHits, opponentMisses, misses, destroyedShips, isTurn] = await restored;
+        const [player, isSinglePlayer, messages, opponentHits, opponentMisses, misses, destroyedShips, isTurn] = await restored;
         await takenOver;
         assert.equal(isSinglePlayer, false);
         assert.equal(player.numHits, 2);
@@ -1016,6 +1050,9 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         assert.deepEqual(misses, [99]);
         assert.deepEqual(destroyedShips, { destroyer: [0, 1] });
         assert.equal(isTurn, true);
+        for (const text of ['hit at row 1 column 1.', 'sunk the destroyer ship.', 'missed at row 10 column 10.']) {
+            assert.equal(messages.find((message) => message.text === text).category, 'combat');
+        }
         const nextHit = nextEvent(otherTab, 'hit');
         otherTab.emit('attack', 10);
         assert.deepEqual((await nextHit).slice(0, 2), [10, 3]);
