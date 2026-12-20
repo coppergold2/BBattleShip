@@ -577,6 +577,10 @@ button:where(:not(.cell):not(.ship-option)):not(:active) {
   background-color: #FFD700;
 }
 
+.chat-message-combat {
+  background-color: #C7D2FE;
+}
+
 .chat-message-time {
   margin-left: 8px;
   font-size: 0.8em;
