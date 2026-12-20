@@ -348,8 +348,12 @@ function createComputerAI({ gameRooms, io, handleMissComm, handleHitComm, handle
 
     const performComputerMove = async (curPlayer, opponent, roomCode) => {
         const gameRoom = gameRooms[roomCode]
+        if (gameRoom && gameRoom.restartInProgress) {
+            gameRoom.restartComputerMovePending = true;
+            return;
+        }
         if (gameRoom == null || !gameRoom.start || gameRoom.status !== 'in_progress' ||
-            gameRoom.turn !== opponent || gameRoom.gameEndPromise) {
+            gameRoom.turn !== opponent || gameRoom.gameEndPromise || gameRoom.savedGame) {
             return;
         }
         if (gameRoom.players[curPlayer] != null && gameRoom.players[opponent] != null) {

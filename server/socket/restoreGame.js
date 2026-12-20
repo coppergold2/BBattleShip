@@ -24,7 +24,7 @@ function createRestoreCurrentRoom({
             player.reconnectDisabled || player.reconnectExpired) {
             return { restored: false };
         }
-        if (player.disconnecting || currentRoom.reconnectExpiryInProgress) {
+        if (player.disconnecting || currentRoom.reconnectExpiryInProgress || currentRoom.restartInProgress) {
             return { restored: false };
         }
 

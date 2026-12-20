@@ -160,6 +160,20 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         assert.equal((await nextEvent(overLimit, 'connect_error'))[0].message, 'Guest connection limit reached');
         additional.forEach((socket) => socket.disconnect());
         await startGame(owner, 'singleplayer');
+        const unexpectedRestart = subtest.mock.fn();
+        owner.on('restartGame', unexpectedRestart);
+        const waitingBarrier = nextEvent(owner, 'message', (message) => message.text === 'waiting barrier');
+        owner.emit('restartSinglePlayer');
+        owner.emit('message', 'waiting barrier');
+        await waitingBarrier;
+        assert.equal(unexpectedRestart.mock.callCount(), 0);
+        owner.off('restartGame', unexpectedRestart);
+        await startMatch(owner);
+        const savesBeforeRestart = Game.prototype.save.mock.callCount();
+        const restarted = nextEvent(owner, 'restartGame');
+        owner.emit('restartSinglePlayer');
+        await restarted;
+        assert.equal(Game.prototype.save.mock.callCount(), savesBeforeRestart);
         await startMatch(owner);
         const chatLimit = nextEvent(owner, 'alert', (message) => message.includes('Too many messages'));
         for (let i = 0; i < 11; i++) owner.emit('message', 'hello');
@@ -1072,6 +1086,9 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
             owner.emit('message', 'after winning');
             await barrier;
             assert.equal(extraMiss, false);
+            const restartBlocked = nextEvent(owner, 'info', (message) => message.includes('result is being saved'));
+            owner.emit('restartSinglePlayer');
+            await restartBlocked;
             const win = nextEvent(owner, 'win');
             releaseSave();
             await win;
@@ -1402,6 +1419,205 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const home = nextEvent(otherTab, 'home');
         otherTab.emit('home');
         await home;
+    });
+
+    await t.test('restarting an active single-player game saves one loss before resetting', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner, fleet);
+        const hit = nextEvent(owner, 'hit');
+        owner.emit('attack', 0);
+        await hit;
+        let releaseSave;
+        let saveStarted;
+        const saving = new Promise((resolve) => { saveStarted = resolve; });
+        const release = new Promise((resolve) => { releaseSave = resolve; });
+        const saved = [];
+        const updates = [];
+        saveGame = async (game) => {
+            saved.push(game);
+            saveStarted();
+            await release;
+            return game;
+        };
+        updateGameHistory = async (...args) => { updates.push(args); return user; };
+        try {
+            const restarted = nextEvent(owner, 'restartGame');
+            owner.emit('restartSinglePlayer');
+            await saving;
+            owner.emit('restartSinglePlayer');
+            const homeBlocked = nextEvent(owner, 'info', (message) => message.includes('closing'));
+            owner.emit('home');
+            await homeBlocked;
+            const unavailable = nextEvent(otherTab, 'reconnectUnavailable');
+            otherTab.emit('reconnectGame');
+            await unavailable;
+            releaseSave();
+            await restarted;
+            assert.equal(saved.length, 1);
+            assert.equal(saved[0].winner.isComputer, true);
+            assert.equal(String(saved[0].loser.user), user._id);
+            assert.equal(saved[0].loser.numHits, 1);
+            assert.equal(saved[0].isCompleted, false);
+            assert.equal(updates.length, 1);
+            assert.equal(String(updates[0][1].$addToSet.games), String(saved[0]._id));
+            const restored = nextEvent(otherTab, 'restoreWaitingRoom');
+            otherTab.emit('reconnectGame');
+            const [waiting] = await restored;
+            assert.deepEqual(waiting.player.shipLoc, fleet);
+            assert.equal(waiting.player.numHits, 0);
+            const home = nextEvent(otherTab, 'home');
+            otherTab.emit('home');
+            await home;
+            assert.equal(saved.length, 1);
+        } finally {
+            releaseSave();
+            saveGame = async (game) => game;
+            updateGameHistory = async (id) => users.get(String(id));
+        }
+    });
+
+    await t.test('retries a restart after a history update fails without duplicating the loss', async (subtest) => {
+        const user = makeUser();
+        const [owner] = await connectTabs(subtest, user);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner);
+        let saves = 0;
+        let updates = 0;
+        saveGame = async (game) => { saves++; return game; };
+        updateGameHistory = async () => {
+            updates++;
+            if (updates === 1) throw new Error('test history failure');
+            return user;
+        };
+        subtest.mock.method(console, 'error', () => {});
+        try {
+            const failed = nextEvent(owner, 'info', (message) => message.includes('Could not save your loss'));
+            owner.emit('restartSinglePlayer');
+            await failed;
+            const unexpectedHit = subtest.mock.fn();
+            owner.on('hit', unexpectedHit);
+            const barrier = nextEvent(owner, 'message', (message) => message.text === 'retry barrier');
+            owner.emit('attack', 0);
+            owner.emit('message', 'retry barrier');
+            await barrier;
+            assert.equal(unexpectedHit.mock.callCount(), 0);
+            const restarted = nextEvent(owner, 'restartGame');
+            owner.emit('restartSinglePlayer');
+            await restarted;
+            assert.equal(saves, 1);
+            assert.equal(updates, 2);
+            const home = nextEvent(owner, 'home');
+            owner.emit('home');
+            await home;
+        } finally {
+            saveGame = async (game) => game;
+            updateGameHistory = async (id) => users.get(String(id));
+        }
+    });
+
+    await t.test('restores the new setup if the player disconnects while a restart is saving', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner, fleet);
+        let releaseSave;
+        let saveStarted;
+        const saving = new Promise((resolve) => { saveStarted = resolve; });
+        const release = new Promise((resolve) => { releaseSave = resolve; });
+        let saves = 0;
+        saveGame = async (game) => {
+            saves++;
+            saveStarted();
+            await release;
+            return game;
+        };
+        try {
+            owner.emit('restartSinglePlayer');
+            await saving;
+            const available = nextEvent(otherTab, 'reconnectAvailable');
+            owner.io.engine.close();
+            await available;
+            const unavailable = nextEvent(otherTab, 'reconnectUnavailable');
+            otherTab.emit('reconnectGame');
+            await unavailable;
+            const historyUpdated = new Promise((resolve) => {
+                updateGameHistory = async () => { resolve(); return user; };
+            });
+            releaseSave();
+            await historyUpdated;
+            const restored = nextEvent(otherTab, 'restoreWaitingRoom');
+            otherTab.emit('reconnectGame');
+            const [waiting] = await restored;
+            assert.deepEqual(waiting.player.shipLoc, fleet);
+            assert.equal(saves, 1);
+            const home = nextEvent(otherTab, 'home');
+            otherTab.emit('home');
+            await home;
+        } finally {
+            releaseSave();
+            saveGame = async (game) => game;
+            updateGameHistory = async (id) => users.get(String(id));
+        }
+    });
+
+    await t.test('resumes a pending computer turn if saving the restart fails', async (subtest) => {
+        const user = makeUser();
+        const [owner] = await connectTabs(subtest, user);
+        await startGame(owner, 'singleplayer');
+        await startMatch(owner);
+        let releaseSave;
+        let saveStarted;
+        const saving = new Promise((resolve) => { saveStarted = resolve; });
+        const release = new Promise((resolve) => { releaseSave = resolve; });
+        saveGame = async () => {
+            saveStarted();
+            await release;
+            throw new Error('test save failure');
+        };
+        subtest.mock.method(console, 'error', () => {});
+        try {
+            const miss = nextEvent(owner, 'miss');
+            owner.emit('attack', 99);
+            await miss;
+            owner.emit('restartSinglePlayer');
+            await saving;
+            await new Promise((resolve) => setTimeout(resolve, 700));
+            const computerMove = Promise.race([nextEvent(owner, 'ohit'), nextEvent(owner, 'omiss')]);
+            const failed = nextEvent(owner, 'info', (message) => message.includes('Could not save your loss'));
+            releaseSave();
+            await failed;
+            await computerMove;
+        } finally {
+            releaseSave();
+            saveGame = async (game) => game;
+            const home = nextEvent(owner, 'home');
+            owner.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('completed-game replay does not save an additional result', async (subtest) => {
+        const user = makeUser();
+        const [owner, otherTab] = await connectTabs(subtest, user, 2);
+        let saves = 0;
+        saveGame = async (game) => { saves++; return game; };
+        try {
+            await startGame(owner, 'singleplayer');
+            await startMatch(owner);
+            await finishSinglePlayer(owner, otherTab);
+            assert.equal(saves, 1);
+            const replayed = nextEvent(owner, 'restartGame');
+            owner.emit('restartSinglePlayer');
+            await replayed;
+            assert.equal(saves, 1);
+            const home = nextEvent(owner, 'home');
+            owner.emit('home');
+            await home;
+        } finally {
+            saveGame = async (game) => game;
+        }
     });
 
     for (const { finished, changeFleet } of [

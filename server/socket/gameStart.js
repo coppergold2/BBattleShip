@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { Computer } = require('../services/gameSession');
+const handleGameEndDB = require('../services/gameResult');
 const { timestampMessage, createShipLocationMessage } = require('../services/chatMessages');
 
 function generateRandomString(length) {
@@ -14,7 +15,7 @@ function generateRandomString(length) {
 
 function registerGameStartHandlers({
     socket, userId, getGameRoom, isRoomMember, isRoomExpiring, isRoomWaiting,
-    randomBoatPlacement, notifyOtherSocketsGameClaimed, io
+    randomBoatPlacement, notifyOtherSocketsGameClaimed, computerMove, gameRooms, io
 }) {
     socket.on("start", () => {
         if (isRoomExpiring() || !isRoomWaiting()) return;
@@ -61,12 +62,35 @@ function registerGameStartHandlers({
 
         }
     })
-    socket.on("restartSinglePlayer", () => {
+    socket.on("restartSinglePlayer", async () => {
         if (!isRoomMember() || isRoomExpiring()) return;
         const gameRoom = getGameRoom();
-        if (!gameRoom.isSinglePlayer) return;
+        if (!gameRoom.isSinglePlayer ||
+            !((gameRoom.start && gameRoom.status === 'in_progress') ||
+                (!gameRoom.start && gameRoom.status === 'finished'))) return;
+        if (gameRoom.start && gameRoom.gameEndPromise) {
+            socket.emit("info", "The game result is being saved. Please wait.");
+            return;
+        }
 
         const player = gameRoom.players[userId];
+        const opponentId = player.opponent;
+        if (gameRoom.start) {
+            gameRoom.restartInProgress = true;
+            try {
+                await handleGameEndDB(gameRooms, opponentId, userId, "Quit", gameRoom.roomCode);
+            } catch (error) {
+                console.error(`Error restarting game in room ${gameRoom.roomCode}:`, error);
+                socket.emit("info", "Could not save your loss. Please try restarting again.");
+                if (gameRoom.restartComputerMovePending && !gameRoom.savedGame) {
+                    setTimeout(() => computerMove(userId, opponentId, gameRoom.roomCode), 500);
+                }
+                return;
+            } finally {
+                gameRoom.restartInProgress = false;
+                gameRoom.restartComputerMovePending = false;
+            }
+        }
         for (const playerId of Object.keys(gameRoom.players)) {
             if (playerId !== userId) {
                 delete gameRoom.players[playerId];
@@ -96,7 +120,7 @@ function registerGameStartHandlers({
         gameRoom.savedGame = null;
         gameRoom.resultWinnerId = null;
 
-        notifyOtherSocketsGameClaimed(gameRoom.roomCode);
+        if (socket.connected) notifyOtherSocketsGameClaimed(gameRoom.roomCode);
         socket.emit("restartGame");
     });
     socket.on("ostart", () => {

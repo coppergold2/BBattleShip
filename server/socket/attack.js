@@ -4,7 +4,8 @@ function registerAttackHandler({
 }) {
     socket.on("attack", async (pos) => {
         const gameRoom = getGameRoom();
-        if (isRoomMember() && gameRoom.start && gameRoom.status === 'in_progress' && !isRoomExpiring() && !gameRoom.gameEndPromise) {
+        if (isRoomMember() && gameRoom.start && gameRoom.status === 'in_progress' && !isRoomExpiring() &&
+            !gameRoom.gameEndPromise && !gameRoom.savedGame) {
             if (!Number.isInteger(pos) || pos < 0 || pos >= width * width) {
                 socket.emit("alert", "Invalid attack position.");
                 return;

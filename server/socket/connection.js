@@ -49,7 +49,8 @@ function createConnectionHandler({
             gameRoom.players[userId] && !gameRoom.players[userId].disconnecting &&
             gameRoom.players[userId].socketId === socket.id
         );
-        const isRoomExpiring = () => Boolean(gameRoom && gameRoom.reconnectExpiryInProgress);
+        const isRoomExpiring = () => Boolean(gameRoom &&
+            (gameRoom.reconnectExpiryInProgress || gameRoom.restartInProgress));
         const isRoomWaiting = () => Boolean(
             isRoomMember() && !gameRoom.start && gameRoom.status === 'waiting'
         );
@@ -215,6 +216,8 @@ function createConnectionHandler({
             isRoomWaiting,
             randomBoatPlacement,
             notifyOtherSocketsGameClaimed,
+            computerMove,
+            gameRooms,
             io
         });
         registerAttackHandler({
