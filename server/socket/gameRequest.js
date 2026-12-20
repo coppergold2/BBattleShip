@@ -1,5 +1,6 @@
 const { findPlayer, setPlayerRoom, isGuestId, getActiveGuest, allowGuestAction } = require('../services/guestSessions');
 const { createGameSession, Player } = require('../services/gameSession');
+const { getOpponentStatus, notifyOpponentStatus } = require('../services/playerConnectionStatus');
 
 // Search for a room waiting for a second player
 function findOpenRoom(gameRooms) {
@@ -117,6 +118,9 @@ function registerGameRequestHandlers({
             notifyOtherSocketsGameClaimed(roomCode);
             socket.emit("multiplayer");
             const gameRoom = getGameRoom();
+            const player = gameRoom.players[userId];
+            socket.emit("opponentStatus", getOpponentStatus(gameRoom, player));
+            notifyOpponentStatus(io, gameRoom, player);
             if (Object.keys(gameRoom.players).length === 2) {
                 const opponentId = gameRoom.players[userId].opponent;
                 socket.emit("info", `You have joined a game room with player ${gameRoom.players[opponentId].userName}`);

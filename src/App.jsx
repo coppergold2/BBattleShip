@@ -67,6 +67,7 @@ const App = () => {
   const [gameFinished, setGameFinished] = useState(false);
   const [homeConfirmation, setHomeConfirmation] = useState(null);
   const [opponentDisconnected, setOpponentDisconnected] = useState(false);
+  const [opponentStatus, setOpponentStatus] = useState({ status: 'waiting', userName: null });
   useReconnectTestControls(socket);
   useEffect(() => {
     isLoadingRef.current = isLoading
@@ -124,6 +125,7 @@ const App = () => {
     setChatEnable(true);
     setHomeConfirmation(null);
     setOpponentDisconnected(false);
+    setOpponentStatus({ status: 'waiting', userName: null });
     if (!preserveReconnect) {
       setReconnectAvailable(false);
       setReconnectInAnotherTab(false);
@@ -174,6 +176,7 @@ const App = () => {
       setHomeConfirmation,
       setPendingGameStart,
       setOpponentDisconnected,
+      setOpponentStatus,
       setIsLoading,
       setInfo,
     });
@@ -596,6 +599,19 @@ const App = () => {
       {isLoggedIn ? (
         <>
           <h2 className="info-container" aria-live="polite" aria-atomic="true">Info: {info}</h2>
+          {multiPlayer && (
+            <section className="connection-indicators" aria-label="Player connection status" aria-live="polite">
+              <span>You: {connectionStatus === 'connected' ? 'Connected' : connectionStatus === 'disconnected' ? 'Disconnected' : 'Reconnecting'}</span>
+              <span>
+                {opponentStatus.userName ? `Opponent (${opponentStatus.userName})` : 'Opponent'}: {
+                  connectionStatus !== 'connected' ? 'Unknown' :
+                    opponentStatus.status === 'connected' ? 'Connected' :
+                      opponentStatus.status === 'temporary' ? 'Temporarily disconnected' :
+                        opponentStatus.status === 'disconnected' ? 'Disconnected' : 'Waiting for player'
+                }
+              </span>
+            </section>
+          )}
           {(!singlePlayer && !multiPlayer) ?
             <Home handleLogout={handleLogout} handleSinglePlayerClick={handleSinglePlayerClick} handleMultiPlayerClick={handleMultiPlayerClick} homeStats={homeStats} /> :
             (singlePlayer && !multiPlayer) || (!singlePlayer && multiPlayer) ?

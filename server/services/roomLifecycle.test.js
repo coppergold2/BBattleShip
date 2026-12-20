@@ -51,7 +51,9 @@ test('finished-room expiry dismisses the expired player but keeps a connected op
     ]);
     assert.equal(update.mock.callCount(), 1);
     assert.deepEqual(notifyFirst.mock.calls[0].arguments, ['reconnectDismissed', { roomCode: 'ROOM' }]);
-    assert.equal(notifySecond.mock.callCount(), 0);
+    assert.deepEqual(notifySecond.mock.calls[0].arguments, [
+        'opponentStatus', { status: 'disconnected', userName: 'First' }
+    ]);
 
     second.connected = false;
     assert.equal(await lifecycle.cleanupFinishedRoomIfUnused(room), true);

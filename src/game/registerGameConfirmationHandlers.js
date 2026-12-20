@@ -2,6 +2,7 @@ export const registerGameConfirmationHandlers = (socket, {
   setHomeConfirmation,
   setPendingGameStart,
   setOpponentDisconnected,
+  setOpponentStatus,
   setIsLoading,
   setInfo,
 }) => {
@@ -16,6 +17,14 @@ export const registerGameConfirmationHandlers = (socket, {
 
   socket.on("opponentReconnected", () => {
     setOpponentDisconnected(false);
+  });
+
+  socket.on("opponentStatus", (status) => {
+    setOpponentStatus(status);
+    setOpponentDisconnected(status.status === 'temporary');
+    if (status.status !== 'temporary') {
+      setHomeConfirmation((confirmation) => confirmation === 'claimWin' ? 'active' : confirmation);
+    }
   });
 
   socket.on("claimWinUnavailable", (reason) => {

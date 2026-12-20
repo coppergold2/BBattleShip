@@ -3,6 +3,7 @@ const handleGameEndDB = require('../services/gameResult');
 const { getRemainingShipLocations } = require('../services/shipReveal');
 const { createSystemMessage } = require('../services/chatMessages');
 const { findLast10GamesForUser, calculateWinRate } = require('../services/gameStats');
+const { notifyOpponentStatus } = require('../services/playerConnectionStatus');
 
 function createAbandonExistingGame({
     socket, userId, io, gameRooms, setGameRoom, reconnectGracePeriodMs,
@@ -83,10 +84,14 @@ function createAbandonExistingGame({
                 currentRoom.firstDisconnect = null;
 
                 if (!currentRoom.isSinglePlayer) {
-                    const message = addMessage(currentRoom, createSystemMessage(`Player ${player.userName} quit the game.`));
+                    const message = addMessage(currentRoom, createSystemMessage(isReconnectExpiry
+                        ? `Player ${player.userName} did not reconnect in time.`
+                        : `Player ${player.userName} quit the game.`));
                     if (opponent.socketId && io.sockets.sockets.has(opponent.socketId)) {
                         io.to(opponent.socketId).emit("oquit",
-                            `Your opponent ${player.userName} has quit, you have won!`,
+                            isReconnectExpiry
+                                ? `Your opponent ${player.userName} did not reconnect in time, you have won!`
+                                : `Your opponent ${player.userName} has quit, you have won!`,
                             await findLast10GamesForUser(opponentId),
                             await calculateWinRate(opponentId),
                             getRemainingShipLocations(opponent.allHitLocations, player.shipLoc));
@@ -97,6 +102,7 @@ function createAbandonExistingGame({
                     player.disconnecting = false;
                     player.reconnectDisabled = true;
                     player.socketId = null;
+                    notifyOpponentStatus(io, currentRoom, player);
                     notifyReconnectDismissed([targetUserId], currentRoom.roomCode);
                     notifyFinishedGameAvailable(currentRoom);
                     scheduleFinishedRoomExpiry(currentRoom);
@@ -114,13 +120,21 @@ function createAbandonExistingGame({
                 player.disconnecting = false;
                 player.reconnectDisabled = true;
                 player.socketId = null;
+                notifyOpponentStatus(io, currentRoom, player);
                 notifyFinishedGameAvailable(currentRoom);
                 scheduleFinishedRoomExpiry(currentRoom);
             } else if (!currentRoom.isSinglePlayer && opponent) {
                 if (opponent.socketId && io.sockets.sockets.has(opponent.socketId)) {
-                    const message = addMessage(currentRoom, createSystemMessage(`Player ${player.userName} left the game room.`));
-                    io.to(opponent.socketId).emit("info", `Your opponent ${player.userName} left`);
+                    const message = addMessage(currentRoom, createSystemMessage(isReconnectExpiry
+                        ? `Player ${player.userName} did not reconnect in time.`
+                        : `Player ${player.userName} left the game room.`));
+                    io.to(opponent.socketId).emit("info", isReconnectExpiry
+                        ? `Your opponent ${player.userName} did not reconnect in time.`
+                        : `Your opponent ${player.userName} left`);
                     io.to(opponent.socketId).emit("message", message);
+                    io.to(opponent.socketId).emit("opponentStatus", {
+                        status: 'disconnected', userName: player.userName
+                    });
                     opponent.opponent = null;
                     delete currentRoom.players[targetUserId];
                 } else {

@@ -782,7 +782,7 @@ test('resumes single-player ship placement after an unexpected disconnect', asyn
     });
   });
 
-  expect(screen.getByText('Info: Your ship placement was restored.')).toBeInTheDocument();
+  expect(screen.getByText('Info: Reconnected. Your ship placement was restored.')).toBeInTheDocument();
   expect(container.querySelectorAll('.player-board .carrier')).toHaveLength(5);
   expect(container.querySelector('.ship-option.carrier')).not.toBeInTheDocument();
   expect(container.querySelector('.ship-option.battleship')).toHaveClass('selected');
@@ -791,9 +791,10 @@ test('resumes single-player ship placement after an unexpected disconnect', asyn
 });
 
 test.each([
-  [true, 'Your game room with Opponent was restored.'],
-  [false, 'Your game room was restored. Waiting for another player.'],
-])('restores a multiplayer waiting room (opponent connected: %s)', async (opponentConnected, message) => {
+  [true, 'Opponent', 'Reconnected. Your game room with Opponent was restored.'],
+  [false, 'Opponent', 'Reconnected. Your game room was restored. Opponent is temporarily disconnected.'],
+  [false, null, 'Reconnected. Your game room was restored. Waiting for another player.'],
+])('restores a multiplayer waiting room (opponent connected: %s, name: %s)', async (opponentConnected, opponentUserName, message) => {
   api.get.mockResolvedValue({
     data: {
       id: 'user-id',
@@ -819,7 +820,7 @@ test.each([
     isSinglePlayer: false,
     messages: [],
     opponentConnected,
-    opponentUserName: 'Opponent',
+    opponentUserName,
   }));
   expect(screen.getByText(`Info: ${message}`)).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'BattleShip Two Player Mode' })).toBeInTheDocument();
@@ -895,7 +896,7 @@ test.each([
     });
   });
 
-  expect(screen.getByRole('heading', { name: `Info: ${resultMessage}` })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: `Info: Reconnected to the game. ${resultMessage}` })).toBeInTheDocument();
   expect(container.querySelectorAll('.player-board .carrier')).toHaveLength(5);
   expect(container.querySelectorAll('.opponent-board .carrier.loser'))
     .toHaveLength(won ? 0 : 5);
@@ -950,6 +951,41 @@ test('restores board state and turn for an in-progress game', async () => {
   expect(opponentGrid.getByRole('gridcell', { name: 'Row 3, column 1, hit, destroyer sunk' })).toBeInTheDocument();
   expect(opponentGrid.getByRole('gridcell', { name: 'Row 4, column 1, miss' })).toBeInTheDocument();
   expect(opponentGrid.getByRole('gridcell', { name: 'Row 5, column 1, not attacked, attack' })).toBeInTheDocument();
+});
+
+test('shows restored opponent status and offers a win claim only while they are disconnected', async () => {
+  api.get.mockResolvedValue({
+    data: {
+      id: 'user-id', userName: 'Player', games: [],
+      allGameStats: { wins: 0, losses: 0, winRate: 0 },
+    },
+  });
+  render(<App />);
+  await waitFor(() => expect(createSocket).toHaveBeenCalled());
+  const socketInstance = createSocket.mock.results[0].value;
+  const handlerFor = (event) => socketInstance.on.mock.calls
+    .find(([registeredEvent]) => registeredEvent === event)[1];
+
+  act(() => {
+    handlerFor('restoreGame')({
+      id: 'user-id', userName: 'Player', board: Array(100).fill(0),
+      shipLoc: {}, allHitLocations: [], numHits: 0, numMisses: 0,
+    }, false, [], 0, 0, [], {}, true);
+    handlerFor('opponentStatus')({ status: 'temporary', userName: 'Opponent' });
+  });
+  expect(screen.getByLabelText('Player connection status')).toHaveTextContent('You: Connected');
+  expect(screen.getByLabelText('Player connection status')).toHaveTextContent('Opponent (Opponent): Temporarily disconnected');
+  await userEvent.click(screen.getByRole('button', { name: 'Home' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('Returning Home now will record a win for you.');
+
+  act(() => handlerFor('opponentStatus')({ status: 'connected', userName: 'Opponent' }));
+  expect(screen.getByLabelText('Player connection status')).toHaveTextContent('Opponent (Opponent): Connected');
+  expect(screen.getByRole('dialog')).toHaveTextContent('Leave this match?');
+  act(() => handlerFor('opponentStatus')({ status: 'disconnected', userName: 'Opponent' }));
+  expect(screen.getByLabelText('Player connection status')).toHaveTextContent('Opponent (Opponent): Disconnected');
+  act(() => handlerFor('disconnect')('transport close'));
+  expect(screen.getByLabelText('Player connection status')).toHaveTextContent('You: Reconnecting');
+  expect(screen.getByLabelText('Player connection status')).toHaveTextContent('Opponent (Opponent): Unknown');
 });
 
 test('keeps the last online count visible during a transient disconnect', async () => {

@@ -69,6 +69,8 @@ Restarting an unfinished single-player game forfeits the round and records a los
 
 After an unexpected disconnect, an in-progress game can be restored for up to five minutes. A completed game can also be reopened during that period to review its result. Game state is held in server memory, so a server restart ends active sessions. Each account can play only one game at a time.
 
+In two-player games, connection indicators show whether each player is connected, temporarily disconnected, or no longer able to reconnect. The opponent's status is unknown while your own connection is interrupted. Connection messages are kept in the game chat when it is available.
+
 Guest sessions can play either mode and use the same reconnect window. A guest session expires after 24 hours, when ended, or when the server restarts; clearing browser cookies also loses access to it. Guest history and statistics are not saved and cannot be transferred to an account. Registered players' results against guests are saved and identify the opponent as Guest. End the guest session before signing in or registering.
 
 Guest sessions and their limits are held in process memory, like active game rooms. A multi-instance deployment requires shared session and room state, coordinated limits, and appropriate routing; sticky routing alone does not preserve sessions across restarts. Guest creation is limited to five attempts per client IP or IPv6 `/56` per 15 minutes, with a maximum of 5,000 guest sessions per process. Guest connections, game requests, and chat are also limited, and rooms with guests retain at most 500 recent messages.

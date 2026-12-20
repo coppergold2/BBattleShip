@@ -116,20 +116,6 @@ function createConnectionHandler({
             addMessage
         });
 
-        if (socket.recovered) {
-            try {
-                const restoreResult = await restoreCurrentRoom();
-                if (!restoreResult.restored) {
-                    if (socket.data.roomCode) {
-                        socket.leave(socket.data.roomCode);
-                    }
-                    await emitLoginRestore("Reconnected");
-                }
-            } catch (error) {
-                reportLoginRestoreError(error);
-            }
-        }
-
         if (userSockets.has(userId)) {
             userSockets.get(userId).add(socket.id);
             socket.emit("userCountUpdate", userSockets.size);
@@ -281,6 +267,19 @@ function createConnectionHandler({
             scheduleFinishedRoomExpiry,
             cleanupFinishedRoomIfUnused
         });
+        if (socket.recovered) {
+            try {
+                const restoreResult = await restoreCurrentRoom();
+                if (!restoreResult.restored && socket.connected) {
+                    if (socket.data.roomCode) {
+                        socket.leave(socket.data.roomCode);
+                    }
+                    await emitLoginRestore("Reconnected");
+                }
+            } catch (error) {
+                reportLoginRestoreError(error);
+            }
+        }
     };
 }
 

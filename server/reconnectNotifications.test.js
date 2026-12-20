@@ -137,6 +137,125 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         return sockets;
     };
 
+    await t.test('automatic recovery records single-player disconnects and reconnects', async (subtest) => {
+        const user = makeUser();
+        const [owner, other] = await connectTabs(subtest, user, 2);
+        await startGame(owner, 'singleplayer');
+
+        const available = nextEvent(other, 'reconnectAvailable');
+        owner.io.engine.close();
+        await available;
+        const restored = nextEvent(owner, 'restoreWaitingRoom');
+        owner.connect();
+        const [waiting] = await restored;
+        assert.equal(owner.recovered, true);
+        assert.deepEqual(waiting.messages.map((message) => message.text), [
+            'Player Player disconnected', 'Player Player reconnected'
+        ]);
+        await startMatch(owner);
+
+        const availableAgain = nextEvent(other, 'reconnectAvailable');
+        owner.io.engine.close();
+        await availableAgain;
+        const restoredGame = nextEvent(other, 'restoreGame');
+        other.emit('reconnectGame');
+        const [, , messages] = await restoredGame;
+        assert.deepEqual(messages.map((message) => message.text), [
+            'Player Player disconnected', 'Player Player reconnected',
+            'Player Player disconnected', 'Player Player reconnected'
+        ]);
+        const home = nextEvent(other, 'home');
+        other.emit('home');
+        await home;
+    });
+
+    await t.test('restores both disconnected multiplayer players and their connection history', async (subtest) => {
+        const firstUser = makeUser();
+        firstUser.userName = 'First';
+        const secondUser = makeUser();
+        secondUser.userName = 'Second';
+        const [first, firstTab] = await connectTabs(subtest, firstUser, 2);
+        const [second, secondTab] = await connectTabs(subtest, secondUser, 2);
+        await startGame(first, 'multiplayer');
+        const firstConnected = nextEvent(first, 'opponentStatus', (value) => value.status === 'connected');
+        await startGame(second, 'multiplayer');
+        assert.deepEqual((await firstConnected)[0], { status: 'connected', userName: 'Second' });
+        await placeFleet(first);
+        await placeFleet(second);
+        const started = nextEvent(first, 'start');
+        first.emit('start');
+        await started;
+
+        const firstAvailable = nextEvent(firstTab, 'reconnectAvailable');
+        const firstDisconnected = nextEvent(second, 'opponentStatus', (value) => value.status === 'temporary');
+        first.io.engine.close();
+        await Promise.all([firstAvailable, firstDisconnected]);
+        const secondAvailable = nextEvent(secondTab, 'reconnectAvailable');
+        second.io.engine.close();
+        await secondAvailable;
+
+        const firstRestore = nextEvent(firstTab, 'restoreGame');
+        const firstStatus = nextEvent(firstTab, 'opponentStatus');
+        firstTab.emit('reconnectGame');
+        const [, , messages] = await firstRestore;
+        assert.deepEqual(messages.map((message) => message.text), [
+            'Player First disconnected', 'Player Second disconnected', 'Player First reconnected'
+        ]);
+        assert.deepEqual((await firstStatus)[0], { status: 'temporary', userName: 'Second' });
+
+        const secondRestore = nextEvent(secondTab, 'restoreGame');
+        const secondStatus = nextEvent(secondTab, 'opponentStatus');
+        const opponentBack = nextEvent(firstTab, 'opponentStatus', (value) => value.status === 'connected');
+        const reconnectMessage = nextEvent(firstTab, 'message', (message) => message.text === 'Player Second reconnected');
+        const reconnectInfo = nextEvent(firstTab, 'info', (message) => message === 'Your opponent Second reconnected');
+        secondTab.emit('reconnectGame');
+        await Promise.all([secondRestore, opponentBack, reconnectMessage, reconnectInfo]);
+        assert.deepEqual((await secondStatus)[0], { status: 'connected', userName: 'First' });
+        for (const socket of [firstTab, secondTab]) {
+            const home = nextEvent(socket, 'home');
+            socket.emit('home');
+            await home;
+        }
+    });
+
+    await t.test('reports disconnect and reconnect in a completed multiplayer game', async (subtest) => {
+        const firstUser = makeUser();
+        firstUser.userName = 'First';
+        const [first, firstTab] = await connectTabs(subtest, firstUser, 2);
+        const [second] = await connectTabs(subtest, makeUser());
+        await startGame(first, 'multiplayer');
+        await startGame(second, 'multiplayer');
+        await placeFleet(first);
+        await placeFleet(second);
+        const started = nextEvent(first, 'start');
+        first.emit('start');
+        await started;
+        const completed = nextEvent(first, 'win');
+        for (const position of Object.values(fleet).flat()) first.emit('attack', position);
+        await completed;
+
+        const available = nextEvent(firstTab, 'reconnectAvailable', (event) => !event.activeElsewhere);
+        const status = nextEvent(second, 'opponentStatus', (value) => value.status === 'temporary');
+        const disconnected = nextEvent(second, 'message', (message) => message.text === 'Player First disconnected');
+        first.io.engine.close();
+        await Promise.all([available, status, disconnected]);
+        const restored = nextEvent(firstTab, 'restoreFinishedGame');
+        const back = nextEvent(second, 'message', (message) => message.text === 'Player First reconnected');
+        const connected = nextEvent(second, 'opponentStatus', (value) => value.status === 'connected');
+        firstTab.emit('reconnectGame');
+        const [result] = await restored;
+        await Promise.all([back, connected]);
+        assert.ok(result.messages.some((message) => message.text === 'Player First reconnected'));
+        const departed = nextEvent(second, 'opponentStatus', (value) => value.status === 'disconnected');
+        const leftInfo = nextEvent(second, 'info', (message) => message === 'Your opponent First left');
+        const leftChat = nextEvent(second, 'message', (message) => message.text === 'Player First left the game.');
+        firstTab.disconnect();
+        await Promise.all([departed, leftInfo, leftChat]);
+        const home = nextEvent(second, 'home');
+        second.emit('home');
+        await home;
+    });
+
     await t.test('guest sessions restore single-player results and revoke their socket credentials', async (subtest) => {
         const guest = await makeGuest();
         assert.equal(guest.isGuest, true);
@@ -1050,6 +1169,7 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         assert.deepEqual(misses, [99]);
         assert.deepEqual(destroyedShips, { destroyer: [0, 1] });
         assert.equal(isTurn, true);
+        assert.ok(!messages.some((message) => message.text === 'Player Player reconnected'));
         for (const text of ['hit at row 1 column 1.', 'sunk the destroyer ship.', 'missed at row 10 column 10.']) {
             assert.equal(messages.find((message) => message.text === text).category, 'combat');
         }
@@ -1349,24 +1469,35 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         await startGame(first, 'multiplayer');
         await startGame(second, 'multiplayer');
         await placeFleet(first);
+        await placeFleet(second);
 
         const available = nextEvent(otherTab, 'reconnectAvailable');
         const opponentNotice = nextEvent(second, 'info', (message) => message === 'Your opponent disconnected while the room was waiting.');
+        const status = nextEvent(second, 'opponentStatus', (value) => value.status === 'temporary');
+        const chat = nextEvent(second, 'message', (message) => message.text === 'Player Player disconnected');
         first.io.engine.close();
         assert.deepEqual((await available)[0], {
             activeElsewhere: false,
             roomCode: firstUser.currGameRoom,
             finished: false
         });
-        await opponentNotice;
+        await Promise.all([opponentNotice, status, chat]);
+        const cannotStart = nextEvent(second, 'info', (message) => message.includes('Please wait for them to reconnect'));
+        second.emit('start');
+        await cannotStart;
 
         const restored = nextEvent(otherTab, 'restoreWaitingRoom');
         const opponentReconnected = nextEvent(second, 'opponentReconnected');
+        const reconnectChat = nextEvent(second, 'message', (message) => message.text === 'Player Player reconnected');
+        const reconnectInfo = nextEvent(second, 'info', (message) => message === 'Your opponent Player reconnected');
         otherTab.emit('reconnectGame');
         const [waiting] = await restored;
         assert.equal(waiting.player.numPlaceShip, 5);
         assert.equal(waiting.opponentConnected, true);
-        await opponentReconnected;
+        await Promise.all([opponentReconnected, reconnectChat, reconnectInfo]);
+        assert.deepEqual(waiting.messages.map((message) => message.text), [
+            'Player Player disconnected', 'Player Player reconnected'
+        ]);
 
         for (const socket of [otherTab, second]) {
             const home = nextEvent(socket, 'home');
@@ -1389,8 +1520,12 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
 
         const dismissed = nextEvent(firstOtherTab, 'reconnectDismissed');
         const home = nextEvent(first, 'home');
+        const leftInfo = nextEvent(second, 'info');
+        const leftStatus = nextEvent(second, 'opponentStatus', (value) => value.status === 'disconnected');
         first.emit('home');
         assert.equal((await dismissed)[0].roomCode, room.roomCode);
+        assert.equal((await leftInfo)[0], `Your opponent ${firstUser.userName} left`);
+        assert.deepEqual((await leftStatus)[0], { status: 'disconnected', userName: firstUser.userName });
         await home;
 
         const restored = nextEvent(secondOtherTab, 'restoreWaitingRoom');

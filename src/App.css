@@ -83,6 +83,21 @@ label {
   color: #F5FFFA;
 }
 
+.connection-indicators {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+  color: #111827;
+}
+
+.connection-indicators span {
+  padding: 0.35rem 0.7rem;
+  border-radius: 0.4rem;
+  background: #fff;
+  font-weight: 600;
+}
+
 .boards {
   display: flex;
   /* flex-direction: column; Optional: Align boards vertically */

@@ -3,6 +3,7 @@ const { isFinishedPlayerReconnectable } = require('../services/finishedReconnect
 const { ships } = require('../services/battleshipRules');
 const { getRemainingShipLocations } = require('../services/shipReveal');
 const { timestampMessage, createSystemMessage, createShipLocationMessage } = require('../services/chatMessages');
+const { getOpponentStatus, notifyOpponentStatus } = require('../services/playerConnectionStatus');
 
 function createRestoreCurrentRoom({
     socket, userId, io, gameRooms, setGameRoom, reconnectGracePeriodMs,
@@ -10,7 +11,7 @@ function createRestoreCurrentRoom({
 }) {
     return async ({ claim = true, allowTakeover = false } = {}) => {
         const user = await findPlayer(userId);
-        if (!user) {
+        if (!user || !socket.connected) {
             return { restored: false };
         }
 
@@ -79,6 +80,7 @@ function createRestoreCurrentRoom({
         socket.data.roomCode = roomCode;
         socket.join(roomCode);
         const previousSocketId = player.socketId;
+        const wasDisconnected = !player.connected;
         player.socketId = socket.id;
         player.connected = true;
         player.disconnectedAt = null;
@@ -90,14 +92,20 @@ function createRestoreCurrentRoom({
         }
         notifyOtherSocketsGameClaimed(roomCode);
 
-        if (isWaiting) {
-            const opponentConnected = Boolean(opponent && opponent.connected);
-            const reconnectMessage = addMessage(currentRoom, createSystemMessage(`Player ${player.userName} reconnected`));
-            if (opponentConnected && opponent.socketId) {
+        const reconnectMessage = wasDisconnected
+            ? addMessage(currentRoom, createSystemMessage(`Player ${player.userName} reconnected`))
+            : null;
+        if (!currentRoom.isSinglePlayer && opponent && opponent.connected && opponent.socketId) {
+            if (reconnectMessage) {
                 io.to(opponent.socketId).emit("message", reconnectMessage);
                 io.to(opponent.socketId).emit("info", `Your opponent ${player.userName} reconnected`);
                 io.to(opponent.socketId).emit("opponentReconnected");
             }
+            notifyOpponentStatus(io, currentRoom, player);
+        }
+
+        if (isWaiting) {
+            const opponentConnected = Boolean(opponent && opponent.connected);
             socket.emit("restoreWaitingRoom", {
                 player,
                 isSinglePlayer: currentRoom.isSinglePlayer,
@@ -105,6 +113,7 @@ function createRestoreCurrentRoom({
                 opponentConnected,
                 opponentUserName: opponent ? opponent.userName : null
             });
+            if (!currentRoom.isSinglePlayer) socket.emit("opponentStatus", getOpponentStatus(currentRoom, player));
             return { restored: true };
         }
 
@@ -139,16 +148,11 @@ function createRestoreCurrentRoom({
                     ? "Your game is complete. You won!"
                     : "Your game is complete. You lost."
             });
+            if (!currentRoom.isSinglePlayer) socket.emit("opponentStatus", getOpponentStatus(currentRoom, player));
             socket.emit("message", timestampMessage(createShipLocationMessage(player.shipLoc)));
             return { restored: true };
         }
         const turn = currentRoom.turn === userId;
-        const reconnectMessage = addMessage(currentRoom, createSystemMessage(`Player ${player.userName} reconnected`));
-        if (!currentRoom.isSinglePlayer && opponent.connected && opponent.socketId) {
-            io.to(opponent.socketId).emit("message", reconnectMessage);
-            io.to(opponent.socketId).emit("info", `Your opponent ${player.userName} reconnected`);
-            io.to(opponent.socketId).emit("opponentReconnected");
-        }
         socket.emit(
             "restoreGame",
             player,
@@ -160,6 +164,7 @@ function createRestoreCurrentRoom({
             destroyedShips,
             turn
         );
+        if (!currentRoom.isSinglePlayer) socket.emit("opponentStatus", getOpponentStatus(currentRoom, player));
         socket.emit("message", timestampMessage(createShipLocationMessage(player.shipLoc)));
         if (currentRoom.isSinglePlayer) {
             socket.emit("updatePossHitLocation", [...opponent.maxPossHitLocations]);
