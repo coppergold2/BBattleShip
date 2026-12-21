@@ -61,7 +61,7 @@ export const registerRestoreHandlers = (socket, {
     });
     if (finished) {
       setGameFinished(true);
-      setInfo(resultMessage);
+      setInfo(`Reconnected to the game. ${resultMessage}`);
     } else if (turns) {
       setInfo("Reconnected to the game. Check chat for messages — it's your turn to go.");
     } else {
@@ -133,10 +133,12 @@ export const registerRestoreHandlers = (socket, {
     setMessages(messages);
     setInfo(
       isSinglePlayer
-        ? "Your ship placement was restored."
+        ? "Reconnected. Your ship placement was restored."
         : opponentConnected
-          ? `Your game room with ${opponentUserName} was restored.`
-          : "Your game room was restored. Waiting for another player."
+          ? `Reconnected. Your game room with ${opponentUserName} was restored.`
+          : opponentUserName
+            ? `Reconnected. Your game room was restored. ${opponentUserName} is temporarily disconnected.`
+          : "Reconnected. Your game room was restored. Waiting for another player."
     );
     setIsLoading(false);
   });

@@ -1,5 +1,6 @@
 const { clearPlayerRoom } = require('./guestSessions');
 const { Player } = require('./gameSession');
+const { notifyOpponentStatus } = require('./playerConnectionStatus');
 const {
     isFinishedPlayerReconnectable,
     getExpiredFinishedPlayers,
@@ -103,6 +104,7 @@ function createRoomLifecycle({ gameRooms, reconnectExpiryTimers, io, reconnectGr
             );
             for (const [userId, player] of expiredPlayers) {
                 player.reconnectExpired = true;
+                notifyOpponentStatus(io, gameRoom, player);
                 try {
                     await clearPlayerRoom(userId, gameRoom.roomCode);
                 } catch (error) {

@@ -4,6 +4,7 @@ const { getQuitOutcome } = require('../services/quitOutcome');
 const { getRemainingShipLocations } = require('../services/shipReveal');
 const { createSystemMessage } = require('../services/chatMessages');
 const { findLast10GamesForUser, calculateWinRate } = require('../services/gameStats');
+const { notifyOpponentStatus } = require('../services/playerConnectionStatus');
 
 function registerGameExitHandlers({
     socket, userId, io, gameRooms, getGameRoom, setGameRoom, isRoomExpiring,
@@ -88,10 +89,13 @@ function registerGameExitHandlers({
                 if (opponentSocketIsConnected) {
                     io.to(opponentPlayer.socketId).emit(
                         "info",
-                        `Your opponent ${opponentPlayer.userName} left`
+                        `Your opponent ${leavingPlayer.userName} left`
                     );
                     const message = addMessage(getGameRoom(), createSystemMessage(`Player ${leavingPlayer.userName} left the game room.`));
                     io.to(opponentPlayer.socketId).emit("message", message);
+                    io.to(opponentPlayer.socketId).emit("opponentStatus", {
+                        status: 'disconnected', userName: leavingPlayer.userName
+                    });
                 } else {
                     deleteGameRoom(roomCode);
                 }
@@ -106,7 +110,7 @@ function registerGameExitHandlers({
                 gameRooms[roomCode] === getGameRoom()) {
                 if (wasFinished && opponentPlayer && opponentPlayer.connected &&
                     opponentPlayer.socketId && io.sockets.sockets.has(opponentPlayer.socketId)) {
-                    io.to(opponentPlayer.socketId).emit("info", `Your opponent ${opponentPlayer.userName} left`);
+                    io.to(opponentPlayer.socketId).emit("info", `Your opponent ${leavingPlayer.userName} left`);
                     const message = addMessage(getGameRoom(), createSystemMessage(`Player ${leavingPlayer.userName} left the game.`));
                     io.to(opponentPlayer.socketId).emit("message", message);
                 }
@@ -115,6 +119,7 @@ function registerGameExitHandlers({
                 leavingPlayer.disconnecting = false;
                 leavingPlayer.reconnectDisabled = true;
                 leavingPlayer.socketId = null;
+                notifyOpponentStatus(io, getGameRoom(), leavingPlayer);
                 notifyReconnectDismissed([userId], roomCode);
                 notifyFinishedGameAvailable(getGameRoom());
                 scheduleFinishedRoomExpiry(getGameRoom());

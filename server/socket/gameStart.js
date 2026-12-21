@@ -45,6 +45,9 @@ function registerGameStartHandlers({
             else if (opponent == null) {
                 socket.emit("info", "Waiting for a player to join");
             }
+            else if (!gameRoom.players[opponent] || !gameRoom.players[opponent].connected) {
+                socket.emit("info", "Your opponent is disconnected. Please wait for them to reconnect.");
+            }
             else if (opponent != null && gameRoom.players[opponent].numPlaceShip !== 5) {
                 socket.emit("info", "Your opponent is not ready yet, please wait");
             }

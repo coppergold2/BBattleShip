@@ -1,5 +1,6 @@
 const { findPlayer, setPlayerRoom } = require('../services/guestSessions');
 const { createSystemMessage } = require('../services/chatMessages');
+const { notifyOpponentStatus } = require('../services/playerConnectionStatus');
 
 function registerDisconnectHandler({
     socket, userId, io, gameRooms, userSockets, getGameRoom, reconnectGracePeriodMs,
@@ -37,6 +38,7 @@ function registerDisconnectHandler({
                 } else {
                     getGameRoom().players[userId].connected = false;
                     getGameRoom().players[userId].disconnectedAt = Date.now();
+                    addMessage(getGameRoom(), createSystemMessage(`Player ${getGameRoom().players[userId].userName} disconnected`));
                 }
             }
             else if (getGameRoom().isSinglePlayer && getGameRoom().start === true) {
@@ -55,6 +57,12 @@ function registerDisconnectHandler({
                         player.disconnecting = false;
                         player.reconnectDisabled = true;
                         player.socketId = null;
+                        const message = addMessage(getGameRoom(), createSystemMessage(`Player ${player.userName} left the game.`));
+                        if (opponent && getGameRoom().players[opponent] && getGameRoom().players[opponent].connected) {
+                            io.to(getGameRoom().players[opponent].socketId).emit("info", `Your opponent ${player.userName} left`);
+                            io.to(getGameRoom().players[opponent].socketId).emit("message", message);
+                        }
+                        notifyOpponentStatus(io, getGameRoom(), player);
                         notifyFinishedGameAvailable(getGameRoom());
                         scheduleFinishedRoomExpiry(getGameRoom());
                         await cleanupFinishedRoomIfUnused(getGameRoom());
@@ -64,6 +72,9 @@ function registerDisconnectHandler({
                         io.to(getGameRoom().players[opponent].socketId).emit("info", message)
                         const chatMessage = addMessage(getGameRoom(), createSystemMessage(`Player ${getGameRoom().players[userId].userName} has left`));
                         io.to(getGameRoom().players[opponent].socketId).emit("message", chatMessage)
+                        io.to(getGameRoom().players[opponent].socketId).emit("opponentStatus", {
+                            status: 'disconnected', userName: getGameRoom().players[userId].userName
+                        });
                         delete getGameRoom().players[userId]
                     } else {
                         deleteGameRoom(getGameRoom().roomCode);
@@ -74,12 +85,16 @@ function registerDisconnectHandler({
                 else {
                     getGameRoom().players[userId].connected = false;
                     getGameRoom().players[userId].disconnectedAt = Date.now();
-                    if (opponent && getGameRoom().players[opponent].connected &&
+                    const message = addMessage(getGameRoom(), createSystemMessage(`Player ${getGameRoom().players[userId].userName} disconnected`));
+                    if (opponent && getGameRoom().players[opponent] && getGameRoom().players[opponent].connected &&
                         getGameRoom().players[opponent].socketId) {
-                        const message = addMessage(getGameRoom(), createSystemMessage(`Player ${getGameRoom().players[userId].userName} disconnected`));
-                        io.to(getGameRoom().players[opponent].socketId).emit("info", "Your opponent disconnected while the room was waiting.");
+                        io.to(getGameRoom().players[opponent].socketId).emit("info",
+                            getGameRoom().status === 'finished'
+                                ? `Your opponent ${getGameRoom().players[userId].userName} disconnected.`
+                                : "Your opponent disconnected while the room was waiting.");
                         io.to(getGameRoom().players[opponent].socketId).emit("message", message);
                     }
+                    notifyOpponentStatus(io, getGameRoom(), getGameRoom().players[userId]);
                 }
             }
             else if (getGameRoom().isSinglePlayer === false && getGameRoom().start === true) {
@@ -87,6 +102,7 @@ function registerDisconnectHandler({
                     getGameRoom().players[userId].connected = false;
                     getGameRoom().players[userId].disconnectedAt = Date.now();
                     const chatMessage = addMessage(getGameRoom(), createSystemMessage(`Player ${getGameRoom().players[userId].userName} disconnected`));
+                    notifyOpponentStatus(io, getGameRoom(), getGameRoom().players[userId]);
                     if (getGameRoom().players[opponent].connected === true) {
                         const message = `Your opponent, ${getGameRoom().players[userId].userName}, has been disconnected. You can wait up to five minutes for them to return, or you can quit now and claim the win.`;
                         io.to(getGameRoom().players[opponent].socketId).emit("info", message)
