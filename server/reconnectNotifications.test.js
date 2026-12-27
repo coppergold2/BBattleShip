@@ -137,6 +137,115 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         return sockets;
     };
 
+    await t.test('preserves the private fleet message position and timestamp across repeated restores', async (subtest) => {
+        const [owner, secondTab, thirdTab, observer] = await connectTabs(subtest, makeUser(), 4);
+        await startGame(owner, 'singleplayer');
+        const beforeEvent = nextEvent(owner, 'message', (message) => message.text === 'Before starting');
+        owner.emit('message', 'Before starting');
+        const [before] = await beforeEvent;
+        const fleetEvent = nextEvent(owner, 'message', (message) => message.text.includes('Your ship locations'));
+        await startMatch(owner, fleet);
+        const [originalFleet] = await fleetEvent;
+        const afterEvent = nextEvent(owner, 'message', (message) => message.text === 'After starting');
+        owner.emit('message', 'After starting');
+        const [after] = await afterEvent;
+
+        const available = nextEvent(secondTab, 'reconnectAvailable', (event) => !event.activeElsewhere);
+        owner.io.engine.close();
+        await available;
+        const automaticRestore = nextEvent(owner, 'restoreGame');
+        owner.connect();
+        const automaticMessages = (await automaticRestore)[2];
+        assert.equal(owner.recovered, true);
+        assert.deepEqual(automaticMessages.slice(0, 3), [before, originalFleet, after]);
+        assert.equal(automaticMessages.filter((message) => message.text.includes('Your ship locations')).length, 1);
+
+        const received = [];
+        secondTab.on('message', (message) => received.push(message));
+        const firstRestore = nextEvent(secondTab, 'restoreGame');
+        secondTab.emit('reconnectGame');
+        const firstMessages = (await firstRestore)[2];
+        assert.deepEqual(firstMessages.slice(0, 3), [before, originalFleet, after]);
+        assert.equal(firstMessages.filter((message) => message.text.includes('Your ship locations')).length, 1);
+        const barrier = nextEvent(secondTab, 'message', (message) => message.text === 'Restore barrier');
+        secondTab.emit('message', 'Restore barrier');
+        await barrier;
+        assert.deepEqual(received.map((message) => message.text), ['Restore barrier']);
+
+        const secondRestore = nextEvent(thirdTab, 'restoreGame');
+        thirdTab.emit('reconnectGame');
+        const secondMessages = (await secondRestore)[2];
+        assert.deepEqual(secondMessages.slice(0, 3), [before, originalFleet, after]);
+        assert.equal(secondMessages.filter((message) => message.text.includes('Your ship locations')).length, 1);
+
+        await finishSinglePlayer(thirdTab, observer);
+        const finishedRestore = nextEvent(observer, 'restoreFinishedGame');
+        observer.emit('reconnectGame');
+        const [finished] = await finishedRestore;
+        assert.deepEqual(finished.messages.slice(0, 3), [before, originalFleet, after]);
+        assert.equal(finished.messages.filter((message) => message.text.includes('Your ship locations')).length, 1);
+        const home = nextEvent(observer, 'home');
+        observer.emit('home');
+        await home;
+    });
+
+    await t.test('restores each multiplayer fleet privately in its original chat position', async (subtest) => {
+        const [first, firstTab, firstFinishedTab] = await connectTabs(subtest, makeUser(), 3);
+        const [second, secondTab, secondFinishedTab] = await connectTabs(subtest, makeUser(), 3);
+        const secondFleet = { ...fleet, destroyer: [50, 51] };
+        await startGame(first, 'multiplayer');
+        await startGame(second, 'multiplayer');
+        const beforeEvent = nextEvent(first, 'message', (message) => message.text === 'Before match');
+        first.emit('message', 'Before match');
+        const [before] = await beforeEvent;
+        await placeFleet(first);
+        const secondPlacement = nextEvent(second, 'randomresult');
+        second.emit('command', JSON.stringify(secondFleet));
+        await secondPlacement;
+
+        const firstFleetEvent = nextEvent(first, 'message', (message) => message.text.includes('Your ship locations'));
+        const opponentStart = nextEvent(second, 'ostart');
+        first.emit('start');
+        const [firstFleet] = await firstFleetEvent;
+        await opponentStart;
+        const secondFleetEvent = nextEvent(second, 'message', (message) => message.text.includes('Your ship locations'));
+        second.emit('ostart');
+        const [secondFleetMessage] = await secondFleetEvent;
+        const afterEvent = nextEvent(first, 'message', (message) => message.text === 'After match starts');
+        first.emit('message', 'After match starts');
+        const [after] = await afterEvent;
+
+        for (const [tab, ownFleet, otherFleet] of [
+            [firstTab, firstFleet, secondFleetMessage],
+            [secondTab, secondFleetMessage, firstFleet]
+        ]) {
+            const restore = nextEvent(tab, 'restoreGame');
+            tab.emit('reconnectGame');
+            const messages = (await restore)[2];
+            assert.deepEqual(messages.slice(0, 3), [before, ownFleet, after]);
+            assert.equal(messages.filter((message) => message.text.includes('Your ship locations')).length, 1);
+            assert.ok(!messages.some((message) => message.text === otherFleet.text));
+        }
+
+        const won = nextEvent(firstTab, 'win');
+        for (const position of Object.values(secondFleet).flat()) firstTab.emit('attack', position);
+        await won;
+        for (const [tab, ownFleet, otherFleet] of [
+            [firstFinishedTab, firstFleet, secondFleetMessage],
+            [secondFinishedTab, secondFleetMessage, firstFleet]
+        ]) {
+            const restore = nextEvent(tab, 'restoreFinishedGame');
+            tab.emit('reconnectGame');
+            const [finished] = await restore;
+            assert.deepEqual(finished.messages.slice(0, 3), [before, ownFleet, after]);
+            assert.equal(finished.messages.filter((message) => message.text.includes('Your ship locations')).length, 1);
+            assert.ok(!finished.messages.some((message) => message.text === otherFleet.text));
+            const home = nextEvent(tab, 'home');
+            tab.emit('home');
+            await home;
+        }
+    });
+
     await t.test('automatic recovery records single-player disconnects and reconnects', async (subtest) => {
         const user = makeUser();
         const [owner, other] = await connectTabs(subtest, user, 2);
@@ -160,13 +269,120 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const restoredGame = nextEvent(other, 'restoreGame');
         other.emit('reconnectGame');
         const [, , messages] = await restoredGame;
-        assert.deepEqual(messages.map((message) => message.text), [
+        assert.deepEqual(messages.filter((message) => !message.text.includes('Your ship locations')).map((message) => message.text), [
             'Player Player disconnected', 'Player Player reconnected',
             'Player Player disconnected', 'Player Player reconnected'
         ]);
         const home = nextEvent(other, 'home');
         other.emit('home');
         await home;
+    });
+
+    for (const stage of ['waiting', 'in progress', 'finished']) {
+        await t.test(`recovered tab offers a game started elsewhere while ${stage}`, async (subtest) => {
+            const user = makeUser();
+            const [owner, returningTab] = await connectTabs(subtest, user, 2);
+            const serverSocket = io.sockets.sockets.get(returningTab.id);
+            const disconnected = once(serverSocket, 'disconnect');
+            returningTab.io.engine.close();
+            await disconnected;
+
+            await startGame(owner, 'singleplayer');
+            if (stage !== 'waiting') await startMatch(owner);
+            if (stage === 'finished') {
+                const won = nextEvent(owner, 'win');
+                for (const position of [0, 1, 2, 3, 4, 10, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41]) {
+                    owner.emit('attack', position);
+                }
+                await won;
+            }
+
+            const login = nextEvent(returningTab, 'restoreLogin');
+            const available = nextEvent(returningTab, 'reconnectAvailable');
+            returningTab.connect();
+            assert.equal((await login)[4], 'Reconnected');
+            assert.equal(returningTab.recovered, true);
+            assert.deepEqual((await available)[0], {
+                activeElsewhere: true,
+                roomCode: user.currGameRoom,
+                finished: stage === 'finished'
+            });
+            assert.equal(owner.connected, true);
+
+            const restored = nextEvent(returningTab, stage === 'waiting'
+                ? 'restoreWaitingRoom' : stage === 'finished' ? 'restoreFinishedGame' : 'restoreGame');
+            returningTab.emit('reconnectGame');
+            await restored;
+            const home = nextEvent(returningTab, 'home');
+            returningTab.emit('home');
+            await home;
+        });
+    }
+
+    for (const disconnectedNewGame of [false, true]) {
+        await t.test(`recovered tab finds a ${disconnectedNewGame ? 'disconnected' : 'claimed'} new game instead of its old room`, async (subtest) => {
+            const user = makeUser();
+            const [owner, otherTab] = await connectTabs(subtest, user, 2);
+            const [opponent] = await connectTabs(subtest, makeUser());
+            await startGame(owner, 'multiplayer');
+            await startGame(opponent, 'multiplayer');
+            const oldRoomCode = user.currGameRoom;
+            const available = nextEvent(otherTab, 'reconnectAvailable', (event) => !event.activeElsewhere);
+            owner.io.engine.close();
+            await available;
+            const restored = nextEvent(otherTab, 'restoreWaitingRoom');
+            otherTab.emit('reconnectGame');
+            await restored;
+            const home = nextEvent(otherTab, 'home');
+            otherTab.emit('home');
+            await home;
+            await startGame(otherTab, 'singleplayer');
+            assert.notEqual(user.currGameRoom, oldRoomCode);
+
+            if (disconnectedNewGame) {
+                const disconnected = once(io.sockets.sockets.get(otherTab.id), 'disconnect');
+                otherTab.io.engine.close();
+                await disconnected;
+                const newGame = nextEvent(owner, 'restoreWaitingRoom');
+                owner.connect();
+                assert.equal((await newGame)[0].player.id, user._id);
+                assert.equal(io.sockets.sockets.get(owner.id).rooms.has(oldRoomCode), false);
+            } else {
+                const login = nextEvent(owner, 'restoreLogin');
+                const newGame = nextEvent(owner, 'reconnectAvailable', (event) => event.roomCode === user.currGameRoom);
+                owner.connect();
+                assert.equal((await login)[4], 'Reconnected');
+                assert.deepEqual((await newGame)[0], {
+                    activeElsewhere: true, roomCode: user.currGameRoom, finished: false
+                });
+            }
+            assert.equal(owner.recovered, true);
+
+            const newOwner = disconnectedNewGame ? owner : otherTab;
+            const otherHome = nextEvent(newOwner, 'home');
+            newOwner.emit('home');
+            await otherHome;
+            const opponentHome = nextEvent(opponent, 'home');
+            opponent.emit('home');
+            await opponentHome;
+        });
+    }
+
+    await t.test('recovered login without a game does not offer a reconnect', async (subtest) => {
+        const [socket] = await connectTabs(subtest, makeUser());
+        const disconnected = once(io.sockets.sockets.get(socket.id), 'disconnect');
+        socket.io.engine.close();
+        await disconnected;
+        const availability = subtest.mock.fn();
+        socket.on('reconnectAvailable', availability);
+        const login = nextEvent(socket, 'restoreLogin');
+        socket.connect();
+        assert.equal((await login)[4], 'Reconnected');
+        assert.equal(socket.recovered, true);
+        const checked = nextEvent(socket, 'restoreLogin');
+        socket.emit('restoreLogin');
+        await checked;
+        assert.equal(availability.mock.callCount(), 0);
     });
 
     await t.test('restores both disconnected multiplayer players and their connection history', async (subtest) => {
@@ -198,7 +414,7 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
         const firstStatus = nextEvent(firstTab, 'opponentStatus');
         firstTab.emit('reconnectGame');
         const [, , messages] = await firstRestore;
-        assert.deepEqual(messages.map((message) => message.text), [
+        assert.deepEqual(messages.filter((message) => !message.text.includes('Your ship locations')).map((message) => message.text), [
             'Player First disconnected', 'Player Second disconnected', 'Player First reconnected'
         ]);
         assert.deepEqual((await firstStatus)[0], { status: 'temporary', userName: 'Second' });
@@ -1819,9 +2035,15 @@ test('reconnect notifications follow game lifecycle changes', async (t) => {
             const nextMessage = nextEvent(owner, 'message', (message) =>
                 gameStarted && message.text.includes('Your ship locations'));
             await startMatch(owner, nextFleet);
-            await nextMessage;
-            const home = nextEvent(owner, 'home');
-            owner.emit('home');
+            const [nextFleetMessage] = await nextMessage;
+            const restored = nextEvent(otherTab, 'restoreGame');
+            otherTab.emit('reconnectGame');
+            const restoredMessages = (await restored)[2];
+            assert.deepEqual(restoredMessages.filter((message) => message.text.includes('Your ship locations')), [
+                nextFleetMessage
+            ]);
+            const home = nextEvent(otherTab, 'home');
+            otherTab.emit('home');
             await home;
 
             const shipMessages = messages.filter((message) => message.text.includes('Your ship locations'));

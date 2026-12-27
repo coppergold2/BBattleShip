@@ -4,8 +4,10 @@ function registerReconnectHandlers({
     socket, userId, io, gameRooms, restoreCurrentRoom, emitLoginRestore,
     reportLoginRestoreError, reportReconnectError, reconnectGracePeriodMs
 }) {
-    const handleLoginRestore = async () => {
-        const restoreResult = await restoreCurrentRoom({ claim: false });
+    const handleLoginRestore = async (message = "Select Your Mode", restoreResult = null) => {
+        if (!restoreResult) {
+            restoreResult = await restoreCurrentRoom({ claim: false });
+        }
         if (restoreResult.pendingSocketId) {
             const isStillOwnedByOtherTab = () => {
                 const currentRoom = gameRooms[restoreResult.roomCode];
@@ -25,7 +27,7 @@ function registerReconnectHandlers({
                     (isWaiting || isInProgress || isFinished));
             };
             await emitLoginRestore(
-                "Select Your Mode",
+                message,
                 isStillOwnedByOtherTab
             );
             if (isStillOwnedByOtherTab()) {
@@ -62,7 +64,7 @@ function registerReconnectHandlers({
                     !player.reconnectExpired &&
                     (isWaiting || isInProgress || isFinished));
             };
-            await emitLoginRestore("Select Your Mode", isStillAvailable);
+            await emitLoginRestore(message, isStillAvailable);
             if (isStillAvailable()) {
                 socket.emit("reconnectAvailable", {
                     activeElsewhere: false,
@@ -73,7 +75,7 @@ function registerReconnectHandlers({
             return;
         }
         if (!restoreResult.restored) {
-            await emitLoginRestore("Select Your Mode");
+            await emitLoginRestore(message);
         }
     };
 
@@ -98,6 +100,8 @@ function registerReconnectHandlers({
             reportReconnectError(error);
         }
     });
+
+    return handleLoginRestore;
 }
 
 module.exports = registerReconnectHandlers;

@@ -133,7 +133,7 @@ function createConnectionHandler({
                 }
             }
         });
-        registerReconnectHandlers({
+        const handleLoginRestore = registerReconnectHandlers({
             socket,
             userId,
             io,
@@ -273,8 +273,9 @@ function createConnectionHandler({
                 if (!restoreResult.restored && socket.connected) {
                     if (socket.data.roomCode) {
                         socket.leave(socket.data.roomCode);
+                        socket.data.roomCode = null;
                     }
-                    await emitLoginRestore("Reconnected");
+                    await handleLoginRestore("Reconnected", restoreResult);
                 }
             } catch (error) {
                 reportLoginRestoreError(error);

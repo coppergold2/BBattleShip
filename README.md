@@ -67,9 +67,9 @@ On a board, use the arrow keys to move between cells, Home or End to move to a r
 
 Restarting an unfinished single-player game forfeits the round and records a loss for registered players. Replaying a completed game does not change its result.
 
-After an unexpected disconnect, an in-progress game can be restored for up to five minutes. A completed game can also be reopened during that period to review its result. Game state is held in server memory, so a server restart ends active sessions. Each account can play only one game at a time.
+After an unexpected disconnect, a waiting or in-progress game can be restored for up to five minutes. A completed game can also be reopened during that period to review its result. When a game is open in another tab, the reconnect banner lets you move it to the current tab. Game state is held in server memory, so a server restart ends active sessions. Each account can play only one game at a time.
 
-In two-player games, connection indicators show whether each player is connected, temporarily disconnected, or no longer able to reconnect. The opponent's status is unknown while your own connection is interrupted. Connection messages are kept in the game chat when it is available.
+In two-player games, connection indicators show whether each player is connected, temporarily disconnected, or no longer able to reconnect. The opponent's status is unknown while your own connection is interrupted. Connection messages are kept in the game chat when it is available. In both modes, your private fleet message remains at its original place in the chat after reconnecting.
 
 Guest sessions can play either mode and use the same reconnect window. A guest session expires after 24 hours, when ended, or when the server restarts; clearing browser cookies also loses access to it. Guest history and statistics are not saved and cannot be transferred to an account. Registered players' results against guests are saved and identify the opponent as Guest. End the guest session before signing in or registering.
 

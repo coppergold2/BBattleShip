@@ -2,7 +2,7 @@ const { findPlayer } = require('../services/guestSessions');
 const { isFinishedPlayerReconnectable } = require('../services/finishedReconnectPolicy');
 const { ships } = require('../services/battleshipRules');
 const { getRemainingShipLocations } = require('../services/shipReveal');
-const { timestampMessage, createSystemMessage, createShipLocationMessage } = require('../services/chatMessages');
+const { createSystemMessage, createRestoredGameMessages } = require('../services/chatMessages');
 const { getOpponentStatus, notifyOpponentStatus } = require('../services/playerConnectionStatus');
 
 function createRestoreCurrentRoom({
@@ -18,7 +18,7 @@ function createRestoreCurrentRoom({
         const recoveredRoomCode = socket.data.roomCode && gameRooms[socket.data.roomCode]
             ? socket.data.roomCode
             : null;
-        const roomCode = recoveredRoomCode || user.currGameRoom;
+        const roomCode = user.currGameRoom || recoveredRoomCode;
         const currentRoom = roomCode && gameRooms[roomCode];
         const player = currentRoom && currentRoom.players[userId];
         if (!player || currentRoom.reconnectDisabled ||
@@ -77,6 +77,9 @@ function createRestoreCurrentRoom({
         }
 
         setGameRoom(currentRoom);
+        if (socket.data.roomCode && socket.data.roomCode !== roomCode) {
+            socket.leave(socket.data.roomCode);
+        }
         socket.data.roomCode = roomCode;
         socket.join(roomCode);
         const previousSocketId = player.socketId;
@@ -119,6 +122,7 @@ function createRestoreCurrentRoom({
 
         const allMissLocations = [];
         const destroyedShips = {};
+        const messages = createRestoredGameMessages(currentRoom, player);
         for (let index = 0; index < opponent.board.length; index++) {
             if (opponent.board[index] === 3) {
                 allMissLocations.push(index);
@@ -136,7 +140,7 @@ function createRestoreCurrentRoom({
             socket.emit("restoreFinishedGame", {
                 player,
                 isSinglePlayer: currentRoom.isSinglePlayer,
-                messages: currentRoom.messages,
+                messages,
                 opponentHits: opponent.numHits,
                 opponentMisses: opponent.numMisses,
                 allMissLocations,
@@ -149,7 +153,6 @@ function createRestoreCurrentRoom({
                     : "Your game is complete. You lost."
             });
             if (!currentRoom.isSinglePlayer) socket.emit("opponentStatus", getOpponentStatus(currentRoom, player));
-            socket.emit("message", timestampMessage(createShipLocationMessage(player.shipLoc)));
             return { restored: true };
         }
         const turn = currentRoom.turn === userId;
@@ -157,7 +160,7 @@ function createRestoreCurrentRoom({
             "restoreGame",
             player,
             currentRoom.isSinglePlayer,
-            currentRoom.messages,
+            messages,
             opponent.numHits,
             opponent.numMisses,
             allMissLocations,
@@ -165,7 +168,6 @@ function createRestoreCurrentRoom({
             turn
         );
         if (!currentRoom.isSinglePlayer) socket.emit("opponentStatus", getOpponentStatus(currentRoom, player));
-        socket.emit("message", timestampMessage(createShipLocationMessage(player.shipLoc)));
         if (currentRoom.isSinglePlayer) {
             socket.emit("updatePossHitLocation", [...opponent.maxPossHitLocations]);
         }
