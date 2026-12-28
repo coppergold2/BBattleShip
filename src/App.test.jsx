@@ -555,8 +555,16 @@ test('offers a reconnect action when a disconnected game is available', async ()
   expect(socketInstance.emit).toHaveBeenCalledWith('restoreLogin');
 
   act(() => {
+    handlerFor('restoreLogin')(
+      'user-id',
+      'Player',
+      [],
+      { wins: 0, losses: 0, winRate: 0 },
+      'Reconnected'
+    );
     handlerFor('reconnectAvailable')({ activeElsewhere: true, roomCode: 'active-room' });
   });
+  expect(screen.getByRole('heading', { name: 'Info: Reconnected' })).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Your game is open in another tab' })).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Info: Your game is active in another tab.' })).not.toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent(
@@ -647,10 +655,11 @@ test('offers a reconnect action when a disconnected game is available', async ()
       'Player',
       [],
       { wins: 0, losses: 0, winRate: 0 },
-      'Select Your Mode'
+      'Reconnected'
     );
     handlerFor('reconnectDismissed')({ roomCode: 'finished-room' });
   });
+  expect(screen.getByRole('heading', { name: 'Info: Reconnected' })).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Your game is open in another tab' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Minimize' })).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByRole('button', { name: 'Reconnect in this tab' })).toBeInTheDocument();
@@ -927,7 +936,7 @@ test('restores board state and turn for an in-progress game', async () => {
       allGameStats: { wins: 0, losses: 0, winRate: 0 },
     },
   });
-  render(<App />);
+  const { container } = render(<App />);
   await waitFor(() => expect(createSocket).toHaveBeenCalled());
   const socketInstance = createSocket.mock.results[0].value;
   const restoreGame = socketInstance.on.mock.calls.find(([event]) => event === 'restoreGame')[1];
@@ -942,7 +951,20 @@ test('restores board state and turn for an in-progress game', async () => {
     allHitLocations: [20],
     numHits: 1,
     numMisses: 1,
-  }, true, [], 1, 0, [30], { destroyer: [20, 21] }, true));
+  }, true, [
+    { type: 'player', sender: 'Player', text: 'Before starting' },
+    { type: 'system', text: 'Your ship locations are shown below.' },
+    { type: 'system', text: 'Player reconnected' },
+  ], 1, 0, [30], { destroyer: [20, 21] }, true));
+
+  const receiveMessage = socketInstance.on.mock.calls.find(([event]) => event === 'message')[1];
+  act(() => receiveMessage({ type: 'player', sender: 'Player', text: 'Next move' }));
+  expect(Array.from(container.querySelectorAll('.chat-message-content'), (message) => message.textContent)).toEqual([
+    'Before starting',
+    'Your ship locations are shown below.',
+    'Player reconnected',
+    'Next move',
+  ]);
 
   expect(screen.getByText("Info: Reconnected to the game. Check chat for messages — it's your turn to go.")).toBeInTheDocument();
   const playerGrid = within(screen.getByRole('grid', { name: 'Your board' }));

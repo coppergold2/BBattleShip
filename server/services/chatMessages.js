@@ -18,6 +18,18 @@ const createShipLocationMessage = (shipLocations) => {
     );
 };
 
+const createRestoredGameMessages = (gameRoom, player) => {
+    const messages = [...gameRoom.messages];
+    // If older chat was trimmed, the fleet belongs before all retained messages.
+    const insertionIndex = messages.indexOf(gameRoom.gameStartPreviousMessage) + 1;
+    messages.splice(
+        insertionIndex,
+        0,
+        timestampMessage(createShipLocationMessage(player.shipLoc), gameRoom.gameStartTime)
+    );
+    return messages;
+};
+
 module.exports = {
     MAX_CHAT_LENGTH,
     timestampMessage,
@@ -25,5 +37,6 @@ module.exports = {
     createCombatMessage,
     createSystemMessage,
     isValidChatMessage,
-    createShipLocationMessage
+    createShipLocationMessage,
+    createRestoredGameMessages
 };

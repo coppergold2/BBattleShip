@@ -3,6 +3,12 @@ const { Computer } = require('../services/gameSession');
 const handleGameEndDB = require('../services/gameResult');
 const { timestampMessage, createShipLocationMessage } = require('../services/chatMessages');
 
+function recordGameStart(gameRoom) {
+    gameRoom.gameStartTime = new Date();
+    // Keep each player's private fleet message ordered without adding it to shared chat.
+    gameRoom.gameStartPreviousMessage = gameRoom.messages[gameRoom.messages.length - 1] || null;
+}
+
 function generateRandomString(length) {
     let array = new Uint8Array(length);
     crypto.randomFillSync(array);
@@ -29,10 +35,10 @@ function registerGameStartHandlers({
                 randomBoatPlacement(gameRoom.roomCode, opponent);
                 gameRoom.start = true;
                 gameRoom.status = 'in_progress';
+                recordGameStart(gameRoom);
                 socket.emit("start");
                 socket.emit("turn");
-                socket.emit("message", timestampMessage(createShipLocationMessage(gameRoom.players[userId].shipLoc)));
-                gameRoom.gameStartTime = new Date();
+                socket.emit("message", timestampMessage(createShipLocationMessage(gameRoom.players[userId].shipLoc), gameRoom.gameStartTime));
             } else {
                 socket.emit("not enough ship", "Please place all your ship before starting");
             }
@@ -54,9 +60,9 @@ function registerGameStartHandlers({
             else if (opponent != null && gameRoom.players[opponent].numPlaceShip === 5) {
                 gameRoom.start = true;
                 gameRoom.status = 'in_progress'
-                gameRoom.gameStartTime = new Date();
+                recordGameStart(gameRoom);
                 socket.emit("start");
-                socket.emit("message", timestampMessage(createShipLocationMessage(gameRoom.players[userId].shipLoc)));
+                socket.emit("message", timestampMessage(createShipLocationMessage(gameRoom.players[userId].shipLoc), gameRoom.gameStartTime));
                 io.to(gameRoom.players[opponent].socketId).emit("ostart");
                 io.to(gameRoom.players[opponent].socketId).emit("info", "Game has started, it's your opponent's turn")
                 socket.emit("turn");
@@ -119,6 +125,7 @@ function registerGameStartHandlers({
         gameRoom.turn = userId;
         gameRoom.messages = [];
         gameRoom.gameStartTime = null;
+        gameRoom.gameStartPreviousMessage = null;
         gameRoom.gameEndPromise = null;
         gameRoom.savedGame = null;
         gameRoom.resultWinnerId = null;
@@ -133,7 +140,7 @@ function registerGameStartHandlers({
             return;
         }
         const gameRoom = getGameRoom();
-        socket.emit("message", timestampMessage(createShipLocationMessage(gameRoom.players[userId].shipLoc)))
+        socket.emit("message", timestampMessage(createShipLocationMessage(gameRoom.players[userId].shipLoc), gameRoom.gameStartTime || undefined))
     })
 }
 
